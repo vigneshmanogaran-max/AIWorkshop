@@ -1,0 +1,13 @@
+const { chromium } = require("playwright"); const { setup } = require("./lib");
+const HTML = require("fs").readFileSync("/home/claude/lab/dist/workshop.html", "utf8");
+const CODE = JSON.parse(HTML.match(/<script type="application\/json" id="code-data">([\s\S]*?)<\/script>/)[1].replace(/<\\\//g, "</"));
+(async () => { const { browser, ctx } = await setup(chromium); const page = await ctx.newPage();
+  await page.goto("http://localhost:8765/workshop.html");
+  await page.evaluate(() => { localStorage.clear(); localStorage.setItem("aiwl.settings", JSON.stringify({ key: "AIzaX", remember: true, model: "gemini-3.8-flash", backup: "gemini-3.5-flash" })); });
+  await page.reload(); await page.waitForFunction(() => document.querySelector("#pyStatus").textContent.includes("Python ready"), null, { timeout: 60000 });
+  await page.click('[data-unit="lu06"]'); await page.click('[data-step="lu06-2"]');
+  await page.evaluate(([v]) => cm.setValue(v), [CODE["lu06-2"].solution]);
+  await page.click("#runBtn"); await page.waitForSelector("#stChat");
+  await page.fill("#stChat", "What should I learn first?"); await page.click("#stChatForm button");
+  await page.waitForFunction(() => document.querySelectorAll(".st-chat").length >= 2);
+  await page.screenshot({ path: "shots/12-streamlit.png" }); await browser.close(); })();

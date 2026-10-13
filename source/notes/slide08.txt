@@ -1,0 +1,108 @@
+# Slide 08 · The AI stack, layer by layer
+## Explanation
+In one sentence: the AI stack is a four-layer map of everything between a trained model and a person using an AI product, and each layer has its own kind of job.
+The analogy. Think of a restaurant chain. Farms grow the produce (models). Wholesalers deliver it on demand (model access through APIs). Kitchens turn raw ingredients into dishes using recipes (orchestration). The restaurant itself, with its menu, waiters and seating, is what customers actually experience (your product). Few people own farms; many people run kitchens and restaurants.
+The four layers, top to bottom.
+Your product. Screens, users, logins, deployment. What a person sees and clicks. Typical role: full-stack or product engineer.
+Orchestration. Everything that decides what the model sees and what happens with its answer: prompts, retrieval of documents (RAG), tools the model may call, agents that loop through steps, and MCP connectors. Typical role: AI application engineer.
+Model access. The APIs and hosting that let code reach a model: Gemini, Claude and GPT through their providers’ APIs, or open models (such as Llama or Gemma) run on your own servers. Typical role: platform or MLOps engineer.
+Models. The trained models themselves, built by labs with huge compute budgets. Typical role: ML researcher.
+How a request flows. A user types a question (product). Your code adds instructions and relevant documents (orchestration). It sends that through an API (model access). The model generates a reply (model). The reply travels back up and the product shows it.
+Why it matters at work. The map turns AI news into career sense. “New model beats benchmark” is layer 4. “Cheaper API pricing” is layer 3. “New agent framework” is layer 2. “AI feature launched in a banking app” is layer 1. Most Kalvium graduates will work in the top two layers, and that is where this workshop spends nearly all its time. It also explains what a model upgrade does and does not fix: a better model cannot repair a bad prompt or missing documents.
+Common misconceptions.
+“Working in AI means training models.” Most AI jobs are in layers 1 and 2.
+“The model is the product.” A raw model has no users, no data and no screens; the product is everything around it.
+“Switching to a better model fixes wrong answers.” Often the fault is in orchestration, such as missing context.
+“Open models mean no API layer.” Someone still has to host and serve them; that is layer 3 work.
+Key terms.
+API (application programming interface): a defined way for one program to request a service from another, here over the internet.
+Orchestration: the code that prepares inputs for the model and acts on its outputs.
+Open model: a model whose weights are published, so you can run it yourself.
+MLOps: the engineering of deploying, scaling and monitoring models.
+### What to look for when evaluating
+Given any AI news item, can the student place it on a layer and say why?
+Can they say which layer their own project code lives in, line by line?
+When an answer is wrong, do they check orchestration (prompt, context) before blaming the model?
+Do they name realistic roles for each layer, rather than “AI engineer” for everything?
+## Worked examples
+### Setup
+Folder: ai-workshop/lu01-ai-stack/ (create it and cd into it).
+Install: pip install google-genai (already done in Chapter 0).
+GEMINI_API_KEY set; .venv active.
+### Example 1 — See the model access layer: list available models
+This script asks the API which models your key can reach. Save as list_models.py:
+# list_models.py - which models can my API key reach right now?
+from google import genai
+
+client = genai.Client()
+
+count = 0
+for model in client.models.list():
+    # Keep only models that can generate text replies.
+    actions = model.supported_actions or []
+    if "generateContent" not in actions:
+        continue
+    count += 1
+    if count <= 8:  # print the first few only
+        print(f"{model.name:40} input limit: {model.input_token_limit}")
+
+print(f"\n{count} text-generation models available to this key.")
+Run it:
+python list_models.py
+What you should see (illustrative; the list changes as Google adds and retires models):
+models/gemini-3.8-flash                  input limit: 1048576
+models/gemini-3.5-flash-lite             input limit: 1048576
+models/gemini-3.1-pro-preview            input limit: 1048576
+...
+
+24 text-generation models available to this key.
+Each name is a layer-4 model; the fact that you can list and call them is layer 3. The “input limit” is the context window in tokens. This script is also your fix whenever a model name in this guide stops working.
+### Example 2 — One tiny app with every layer labelled
+A 30-line campus helper with each layer marked. Save as layers.py:
+# layers.py - one tiny app with each layer of the AI stack marked.
+from google import genai
+
+MODEL = "gemini-3.8-flash"
+
+# ======== LAYER 1: YOUR PRODUCT (screens, users) ========
+# Here the "screen" is the terminal. Later units swap this for Streamlit.
+print("Campus FAQ helper. Type a question, or 'quit'.")
+question = input("You: ").strip()
+if question.lower() == "quit":
+    raise SystemExit
+
+# ======== LAYER 2: ORCHESTRATION (prompts, retrieval, tools) ========
+# We decide what the model sees. Today: a fixed note plus a prompt.
+campus_note = (
+    "Library hours: 8 am to 10 pm. Mentor office hours: Tue and Thu, "
+    "3-5 pm. Placement cell: Block B, first floor."
+)
+prompt = (
+    "You answer student questions using ONLY the note below. "
+    "If the note does not cover it, say you don't know.\n\n"
+    f"Note: {campus_note}\n\nQuestion: {question}"
+)
+
+# ======== LAYER 3: MODEL ACCESS (an API from a provider) ========
+client = genai.Client()  # reads GEMINI_API_KEY
+response = client.models.generate_content(model=MODEL, contents=prompt)
+
+# ======== LAYER 4: THE MODEL ITSELF ========
+# Trained by Google; we never see it. We only see what comes back.
+
+# Back to LAYER 1: show the answer to the user.
+print("Helper:", response.text.strip())
+Run it with python layers.py and ask “When can I meet my mentor?”. What you should see (illustrative):
+Campus FAQ helper. Type a question, or 'quit'.
+You: When can I meet my mentor?
+Helper: Mentor office hours are on Tuesday and Thursday, 3-5 pm.
+Run it again and ask “What is the hostel fee?”. A good answer says it does not know. That refusal is designed in layer 2, not layer 4: the prompt told the model to stay inside the note. This is a miniature RAG, which LU8 builds properly.
+### Try this yourself
+Place the headlines. Put each on a layer and give a one-line reason: (a) “Lab releases new model that tops reasoning benchmark”; (b) “API prices for Flash models cut by half”; (c) “Bank launches WhatsApp assistant for loan queries”; (d) “New open-source framework for building agents”; (e) “Cloud provider adds GPUs for hosting open models”; (f) “Company connects its HR database to AI tools via MCP”; (g) “Startup trains a small model for Indian languages”; (h) “College app adds AI-written feedback on assignments”.
+In layers.py, change only layer 3 and 4: switch MODEL to another name from list_models.py. Ask the same three questions. Did the answers change much? What does that tell you about where answer quality comes from?
+Change only layer 2: add two more facts to campus_note and a rule such as “Answer in under 20 words.” Then wrap layer 1 in a while True: loop so the user can ask several questions until they type “quit”.
+### If something goes wrong
+list_models.py prints zero models: your key may be restricted, or the action name has changed. Remove the if "generateContent" check to see everything.
+AttributeError on supported_actions: an older SDK. Run pip install -U google-genai.
+The helper answers questions outside the note: tighten the instruction in layer 2, and test with questions that should be refused.
+EOFError on input(): you ran it from a tool without a keyboard. Run it in the VS Code terminal instead.

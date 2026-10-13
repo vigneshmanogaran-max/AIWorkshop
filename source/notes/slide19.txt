@@ -1,0 +1,206 @@
+# Slide 19 · An agent is just a loop
+## Explanation
+An agent is a program that gives a language model a goal and a set of tools, then lets the model choose the next step again and again until the goal is met. That is all. There is no magic inside the word “agent”. It is a while loop around the tool calling you already did in LU9.
+Analogy. Think of a new campus operations intern with a phone and a list of extensions. You say, “Find students with low attendance who also owe fees.” The intern rings the attendance office, writes down the answer, rings accounts for each name, writes that down, and only comes back to you when the list is complete. The intern decides which call to make next. You decided the goal, the list of phones they may use, and how long they are allowed to try.
+How it works, step by step. The slide’s pseudo-code is the whole idea:
+messages = [goal]
+while True:
+    reply = llm(messages, tools)
+    if reply.tool_call:
+        result = run(reply.tool_call)
+        messages += [reply, result]
+    else:
+        return reply.text
+Start a list of messages containing only the goal.
+Send the messages plus the tool descriptions to the model.
+If the model asks for a tool, your code runs it, then appends both the model’s request and the tool’s result to the list.
+Go round again. The model now sees everything that has happened so far and picks the next step.
+When the model answers in plain text instead of asking for a tool, the loop ends.
+In LU9 you did steps 2 and 3 once. The only new things here are the loop and three safety habits.
+The three safety habits.
+Step limit. A model can keep asking for tools without finishing. Replace while True with “at most N steps” so it always stops.
+Log each step. Print which tool was called, with what inputs, and what came back. When the answer is wrong, this log is your debugger.
+Ask a human before risky actions. Reading data is safe. Sending a message, making a payment or deleting a record is not. Your code, not the model, should pause and ask “Approve? y/n”.
+Why it matters at work. Most “AI agent” products in companies are this loop plus good tools and good guard-rails. A graduate who can write it by hand can debug any framework later, because they know what the framework is doing underneath.
+Common misconceptions.
+“The model runs the tools.” It does not. It only asks. Your code runs them.
+“Agents remember things.” The loop only works because the whole message list is sent again on every call.
+“More autonomy is better.” Every extra step costs money and adds a chance of error. Fewer, clearer tools usually win.
+Key terms.
+Tool / function call: a structured request from the model, such as “call get_attendance with student_id=S101”.
+Step: one round trip to the model, plus any tools it asked for.
+Step limit: the maximum number of steps before the loop gives up.
+Human-in-the-loop: a point where a person must approve before the program continues.
+### What to look for when evaluating
+Each student writes the loop without a framework and can explain every line aloud.
+Their loop has a step limit and a clear message when the limit is hit.
+Their log shows tool name, inputs and output for every step.
+Risky tools are guarded in code, not just by a polite line in the prompt.
+They can say what happens to messages after each step.
+## Worked examples
+### Setup
+Folder: ai-workshop/lu10-agent-loop/
+Install (already done in Chapter 0, repeat if needed): pip install google-genai
+GEMINI_API_KEY set as in Chapter 0. These notes use the model gemini-3.8-flash, a current free-tier Flash model as of October 2026. Model names change; if it is rejected, check the Gemini models page and change the one MODEL line.
+Create the shared fake data first. Save as campus_tools.py. It extends the two LU9 tools with a third that returns a list of students.
+"""Fake campus data and three read-only tools (shared by LU10-LU12)."""
+from google.genai import types
+
+STUDENTS = {  # pretend database: id -> record
+    "S101": {"name": "Asha", "attendance": 68, "fees_due": 12000},
+    "S102": {"name": "Ravi", "attendance": 82, "fees_due": 0},
+    "S103": {"name": "Meena", "attendance": 71, "fees_due": 0},
+    "S104": {"name": "Karthik", "attendance": 59, "fees_due": 4500},
+}
+
+
+def get_fees_due(student_id: str) -> dict:
+    s = STUDENTS.get(student_id)
+    return {"error": "unknown id"} if s is None else {"due": s["fees_due"]}
+
+
+def get_attendance(student_id: str) -> dict:
+    s = STUDENTS.get(student_id)
+    return {"error": "unknown id"} if s is None else {"pct": s["attendance"]}
+
+
+def list_students_below(threshold: int) -> dict:
+    ids = [i for i, s in STUDENTS.items() if s["attendance"] < threshold]
+    return {"student_ids": ids}
+
+
+def _decl(name, desc, param, ptype):
+    # Describe one tool to the model: name, purpose, one input.
+    return types.FunctionDeclaration(
+        name=name, description=desc,
+        parameters_json_schema={"type": "object",
+                                "properties": {param: {"type": ptype}},
+                                "required": [param]})
+
+
+DECLARATIONS = [
+    _decl("get_fees_due", "Fees due in rupees for one student.",
+          "student_id", "string"),
+    _decl("get_attendance", "Attendance percent for one student.",
+          "student_id", "string"),
+    _decl("list_students_below", "IDs of students whose attendance %"
+          " is below the threshold.", "threshold", "integer"),
+]
+TOOLS = {"get_fees_due": get_fees_due, "get_attendance": get_attendance,
+         "list_students_below": list_students_below}
+### Example 1 — The loop, by hand, with a step limit and a log
+Save as agent_loop.py.
+"""LU10: an agent is just a loop. Manual function calling, no framework."""
+from google import genai
+from google.genai import types
+from campus_tools import DECLARATIONS, TOOLS
+
+client = genai.Client()  # reads GEMINI_API_KEY
+MODEL = "gemini-3.8-flash"
+CONFIG = types.GenerateContentConfig(
+    tools=[types.Tool(function_declarations=DECLARATIONS)],
+    automatic_function_calling=types.AutomaticFunctionCallingConfig(
+        disable=True),  # we run the tools ourselves
+)
+MAX_STEPS = 6  # safety limit: never loop forever
+
+
+def run_agent(goal: str) -> str:
+    messages = [types.Content(role="user", parts=[types.Part(text=goal)])]
+    for step in range(1, MAX_STEPS + 1):
+        reply = client.models.generate_content(
+            model=MODEL, contents=messages, config=CONFIG)
+        if not reply.function_calls:          # no tool asked for: done
+            print(f"[step {step}] final answer")
+            return reply.text
+        messages.append(reply.candidates[0].content)  # keep model's turn
+        results = []
+        for call in reply.function_calls:     # model may ask for several
+            output = TOOLS[call.name](**call.args)
+            print(f"[step {step}] {call.name}({call.args}) -> {output}")
+            results.append(types.Part.from_function_response(
+                name=call.name, response=output))
+        messages.append(types.Content(role="user", parts=results))
+    return "Stopped: step limit reached without a final answer."
+
+
+if __name__ == "__main__":
+    goal = ("Which students have attendance under 75% and also have "
+            "fees due? Give their IDs and amounts.")
+    print(run_agent(goal))
+Map it to the slide: messages is the goal list; generate_content is llm(messages, tools); reply.function_calls is reply.tool_call; the two append lines are messages += [reply, result]; return reply.text ends the loop. The for step in range(...) replaces while True.
+Run it
+python agent_loop.py
+What you should see (illustrative; the model may batch calls differently)
+[step 1] list_students_below({'threshold': 75}) -> {'student_ids': ['S101', 'S103', 'S104']}
+[step 2] get_fees_due({'student_id': 'S101'}) -> {'due': 12000}
+[step 2] get_fees_due({'student_id': 'S103'}) -> {'due': 0}
+[step 2] get_fees_due({'student_id': 'S104'}) -> {'due': 4500}
+[step 3] final answer
+S101 (Asha) owes Rs 12,000 and S104 (Karthik) owes Rs 4,500.
+Notice that no line of code says “first list, then check fees”. The model chose that order.
+### Example 2 — A risky tool that waits for a human
+Save as agent_approval.py in the same folder. It reuses the loop and adds send_reminder, which a person must approve.
+"""LU10 example 2: a risky tool that needs a human 'y' before it runs."""
+from google.genai import types
+import agent_loop
+from campus_tools import DECLARATIONS, TOOLS
+
+
+def send_reminder(student_id: str) -> dict:
+    # Pretend to send an SMS/email. In real life this cannot be undone.
+    return {"sent": True, "to": student_id}
+
+
+RISKY = {"send_reminder"}  # tools that act on the world
+
+
+def guarded(name, fn):
+    def wrapper(**args):
+        if name in RISKY:
+            ok = input(f"  APPROVE {name}({args})? [y/n] ").strip()
+            if ok.lower() != "y":
+                return {"skipped": "human said no"}
+        return fn(**args)
+    return wrapper
+
+
+reminder = types.FunctionDeclaration(
+    name="send_reminder",
+    description="Send a fee reminder message to one student.",
+    parameters_json_schema={"type": "object",
+                            "properties": {"student_id": {"type": "string"}},
+                            "required": ["student_id"]})
+
+# Plug the new tool into the loop from agent_loop.py.
+agent_loop.CONFIG.tools = [types.Tool(
+    function_declarations=DECLARATIONS + [reminder])]
+for tool_name, fn in {**TOOLS, "send_reminder": send_reminder}.items():
+    agent_loop.TOOLS[tool_name] = guarded(tool_name, fn)
+
+print(agent_loop.run_agent(
+    "Find students under 75% attendance with fees due and send each "
+    "one a fee reminder. Then tell me what you did."))
+The key design point: the approval check lives in guarded, in ordinary Python. The model cannot talk its way past it. If the human says “n”, the model is told so and can report it honestly.
+Run it
+python agent_approval.py
+What you should see (illustrative; you type y and n)
+[step 1] list_students_below({'threshold': 75}) -> {'student_ids': ['S101', 'S103', 'S104']}
+[step 2] get_fees_due({'student_id': 'S101'}) -> {'due': 12000}
+[step 2] get_fees_due({'student_id': 'S103'}) -> {'due': 0}
+[step 2] get_fees_due({'student_id': 'S104'}) -> {'due': 4500}
+  APPROVE send_reminder({'student_id': 'S101'})? [y/n] y
+[step 3] send_reminder({'student_id': 'S101'}) -> {'sent': True, 'to': 'S101'}
+  APPROVE send_reminder({'student_id': 'S104'})? [y/n] n
+[step 3] send_reminder({'student_id': 'S104'}) -> {'skipped': 'human said no'}
+[step 4] final answer
+I sent a reminder to S101. The reminder to S104 was not sent because it was declined.
+### Try this yourself
+Set MAX_STEPS = 1 and run Example 1. Explain why you get the “step limit” message.
+Add a tool get_student_name(student_id) and ask for an answer that uses names, not IDs. Watch the log grow.
+Write the log to a file run_log.jsonl (one JSON line per step, with a timestamp) instead of printing it, then open it and trace one run.
+### If something goes wrong
+KeyError on TOOLS[call.name]: the model asked for a tool name you did not register. Check that names in DECLARATIONS and TOOLS match exactly.
+The model answers without calling tools: make the tool descriptions clearer, or say “use the tools” in the goal.
+404 or “model not found”: the model name has changed. Update MODEL.
+429 “resource exhausted”: free-tier rate limit. Wait a minute; loops make several calls per question.

@@ -1,0 +1,8 @@
+# Slide 03 · Two jobs employers now expect
+Software employers now expect two different AI skills from CS graduates. They are easy to confuse, because both involve “AI” and “code”, but they are different jobs.
+Job 1: Build WITH AI. This means using AI coding agents (assistants that read your project, write code, run commands and fix errors) to do ordinary software work faster. Examples are tools like GitHub Copilot, Cursor, Claude Code and Gemini CLI. This is now expected of every CS graduate, whatever role they join, in the same way that using git is expected. A fresher who cannot work productively with a coding agent will be slower than peers from day one.
+Job 2: Build AI INTO products. This means making software whose features use a model: a chatbot, a system that answers questions from company documents (RAG, retrieval-augmented generation), an agent that takes actions, or a connector that lets AI tools use your data (MCP, Model Context Protocol). This is a growth area: not every graduate will do it, but demand is rising and it pays a premium.
+The workshop’s original plan was strong on Job 2 and thin on Job 1. It taught chatbots and agents in depth, but treated AI-assisted coding as something students would pick up on their own. The revised plan (next slide) fixes that by giving Job 1 a full unit in Year 1.
+Job 1 is a baseline skill, like typing. Job 2 is a specialism.
+Job 1 is learnt by doing real coding tasks with an agent; Job 2 by building AI features.
+Both need the Evaluate lens: checking the agent’s code, and checking the product’s answers.

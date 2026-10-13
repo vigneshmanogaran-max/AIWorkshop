@@ -1,0 +1,175 @@
+# Slide 24 · A useful MCP server fits on one screen
+## Explanation
+In one sentence: an MCP server is a small program that offers a few clearly described abilities (tools, data and ready-made prompts) to any AI app that speaks the Model Context Protocol, and in Python you can write a useful one in about forty lines.
+An everyday analogy. Think of the fees counter at a college office. The counter has a window, a sign listing what it does (“fee status”, “receipt reprint”), a rack of printed forms, and a clerk who checks your roll number before doing anything. Students do not walk into the accounts room; they use the window. An MCP server is that window for an AI model. The sign is the list of tools with their descriptions, the rack of forms is the prompts, the notice board is the resources, and the clerk checking your roll number is input validation.
+In LU13 you used servers other people built, and you wrote a Python client that connected to one. In LU14 you build the server side yourself.
+How it works, step by step.
+You create a server object and give it a name: mcp = MCPServer("campus").
+You write ordinary Python functions and put @mcp.tool() above each. The decorator (a label that changes how a function is registered) reads the function’s name, its typed inputs (campus: str) and its docstring (the text in triple quotes under the def line), and turns them into a tool description the AI can read.
+Optionally you add resources with @mcp.resource("campus://list"): read-only data the host can fetch, addressed by a URI (a web-address-like name).
+Optionally you add prompts with @mcp.prompt(): reusable request templates a user can pick from a menu in the host.
+mcp.run() starts the server. By default it talks over stdio (standard input and output, the same pipes a terminal program uses). The host app starts your file as a child process and exchanges messages through those pipes.
+When a user asks a question, the host sends the model your tool list. The model decides, based mainly on the docstring, whether to call a tool and with what arguments. The host calls your function and hands the result back to the model.
+Why it matters at work. Every organisation has data trapped in sheets and internal systems. A thin MCP server over, say, the mentor hiring sheet lets any MCP-capable assistant (Claude Desktop, Cursor, VS Code agents and others) answer “how many vacancies are open at LPU?” without anyone writing a separate integration for each app. Write once, use in many hosts: that is the whole value.
+A note on versions. The slide shows from mcp.server.fastmcp import FastMCP. That is the version 1 spelling. In version 2 of the official mcp Python SDK (current in October 2026) the class was renamed to MCPServer and lives at from mcp.server import MCPServer. The decorators (@mcp.tool(), @mcp.resource(), @mcp.prompt()) and mcp.run() work the same way. Many online tutorials still show FastMCP; they need pip install "mcp<2". This guide uses version 2.
+Common misconceptions.
+“The model runs my code.” No. The host runs your code on your machine; the model only asks for a call and reads the answer.
+“The docstring is just a comment.” It is the instruction manual the model reads. A vague docstring means the tool is ignored or misused.
+“More tools are better.” Every tool is something the model can misuse. Expose the few that are safe and useful.
+“MCP makes it secure.” MCP is a plug shape, not a lock. Safety comes from what you choose to expose and how you check inputs.
+Key terms.
+Host: the AI app the user talks to (Claude Desktop, Cursor). It starts and manages servers.
+Tool: an action the model may ask for, such as a lookup. Has a name, typed inputs and a description.
+Resource: data the host can read by URI, like a file or a list. No side effects.
+Prompt: a named, reusable request template offered to the user.
+Tool annotations: labels such as “read-only” that tell the host how risky a tool is.
+### What to look for when evaluating
+The server works inside a real host (Claude Desktop or Cursor), shown live, not only in a test script.
+Docstrings are specific: what the tool does, what the input format is, and where to find valid values.
+Only safe operations are exposed; anything that changes data is either absent or clearly marked and confirmed.
+Inputs are checked, and bad inputs return a helpful error message rather than a crash.
+The student can explain why each item is a tool, a resource or a prompt.
+## Worked examples
+### Setup
+Folder: ai-workshop/lu14-mcp-server/
+Install: pip install "mcp[cli]>=2" (verified with mcp 2.2, October 2026). The [cli] part adds the mcp command-line helper.
+For the MCP Inspector (a browser-based tester): install Node.js 22.19 or newer from nodejs.org. Check with node --version.
+For Example 2: Claude Desktop (macOS or Windows), signed in.
+No API key is needed: the server never calls a model. The host’s model does that.
+### Example 1 — A campus server with two tools, a resource and a prompt
+File: campus_server.py
+"""LU14: a small MCP server about campus mentor hiring."""
+from mcp.server import MCPServer
+
+mcp = MCPServer("campus")  # the name the host will show
+
+# Toy data kept in the file. In real life: a sheet or a database.
+CAMPUSES = {
+    "srm-ap": {"vacancies": 3, "joining": ["Asha R", "Karthik S"]},
+    "lpu": {"vacancies": 5, "joining": ["Neha P"]},
+    "kare": {"vacancies": 0, "joining": []},
+}
+
+
+@mcp.tool()
+def open_vacancies(campus: str) -> int:
+    """Open mentor vacancies at a campus. campus is a short code
+    such as 'lpu'; read the campus://list resource for all codes."""
+    return CAMPUSES[campus.lower()]["vacancies"]
+
+
+@mcp.tool()
+def mentors_joining_this_week(campus: str) -> list[str]:
+    """Names of mentors expected to join a campus this week."""
+    return CAMPUSES[campus.lower()]["joining"]
+
+
+@mcp.resource("campus://list")
+def campus_list() -> str:
+    """All campus codes this server knows, one per line."""
+    return "\n".join(CAMPUSES)
+
+
+@mcp.prompt()
+def weekly_hiring_note(campus: str) -> str:
+    """A ready-made request for a short weekly hiring update."""
+    return (f"Using the campus tools, write a 4-line hiring update "
+            f"for {campus}: vacancies, who joins this week, one risk.")
+
+
+if __name__ == "__main__":
+    mcp.run()  # stdio: the host starts this file and talks over pipes
+Run it with the Inspector. With .venv active, from inside lu14-mcp-server:
+npx @modelcontextprotocol/inspector python campus_server.py
+The Inspector starts your server, connects to it, and prints a web address with a one-time token. Open it in your browser. (The SDK also has mcp dev campus_server.py, which does the same but expects the uv tool to be installed. The npx line above works with a plain venv.)
+What you should see. The Inspector is not an AI; it is a manual test bench. Illustrative results:
+Tools tab      open_vacancies, mentors_joining_this_week
+  open_vacancies  {"campus": "lpu"}      -> 5
+  mentors_joining_this_week {"campus": "srm-ap"}
+                                         -> "Asha R", "Karthik S"
+Resources tab  campus://list             -> srm-ap / lpu / kare
+Prompts tab    weekly_hiring_note        -> "Using the campus tools,
+               {"campus": "lpu"}            write a 4-line hiring..."
+Now try open_vacancies with " LPU " (spaces) or "xyz". You get a vague “Error executing tool open_vacancies”. In version 2 of the SDK, an unexpected Python error (here a KeyError) is hidden from the model for safety. The model therefore cannot tell what went wrong. Example 2 fixes this.
+### Example 2 — Validate inputs, mark tools read-only, and plug into Claude Desktop
+File: campus_server_safe.py
+"""LU14: the same server, hardened: validated input, read-only tools."""
+import re
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+mcp = MCPServer("campus")
+CAMPUSES = {
+    "srm-ap": {"vacancies": 3, "joining": ["Asha R", "Karthik S"]},
+    "lpu": {"vacancies": 5, "joining": ["Neha P"]},
+    "kare": {"vacancies": 0, "joining": []},
+}
+# A label the host can show; it promises we never change anything.
+READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False)
+
+
+def find(campus: str) -> dict:
+    """Clean the input, check its shape, then look it up."""
+    code = campus.strip().lower()
+    if not re.fullmatch(r"[a-z\-]{2,20}", code):
+        raise ToolError("campus must be a short code like 'lpu'")
+    if code not in CAMPUSES:
+        # ToolError text is sent back to the model so it can retry.
+        raise ToolError(f"unknown campus; valid: {', '.join(CAMPUSES)}")
+    return CAMPUSES[code]
+
+
+@mcp.tool(annotations=READ_ONLY)
+def open_vacancies(campus: str) -> int:
+    """Open mentor vacancies at a campus (short code, e.g. 'lpu')."""
+    return find(campus)["vacancies"]
+
+
+@mcp.tool(annotations=READ_ONLY)
+def mentors_joining_this_week(campus: str) -> list[str]:
+    """Names of mentors expected to join a campus this week."""
+    return find(campus)["joining"]
+
+
+@mcp.resource("campus://list")
+def campus_list() -> str:
+    """All campus codes this server knows, one per line."""
+    return "\n".join(CAMPUSES)
+
+
+if __name__ == "__main__":
+    mcp.run()
+What changed: every input passes through find(), which trims spaces, checks the shape with a regular expression (a text pattern), and raises ToolError for bad values. A ToolError message is passed back to the model, so it can correct itself (“valid: srm-ap, lpu, kare”). The read_only_hint annotation tells the host that these tools change nothing. The read-only rule itself is enforced by design: there is simply no tool that writes.
+Register it in Claude Desktop. In Claude Desktop, open the app’s menu (menu bar on macOS, the hamburger menu on Windows), choose Settings, then Developer, then Edit Config. This opens claude_desktop_config.json, which lives at:
+macOS: ~/Library/Application Support/Claude/claude_desktop_config.json
+Windows: %APPDATA%\Claude\claude_desktop_config.json
+Add your server. Use absolute paths (full paths from the drive root) to the venv’s Python and to the file, because Claude Desktop does not start inside your project folder and does not know about your venv. Windows example:
+{
+  "mcpServers": {
+    "campus": {
+      "command": "C:\\Users\\you\\ai-workshop\\.venv\\Scripts\\python.exe",
+      "args": [
+        "C:\\Users\\you\\ai-workshop\\lu14-mcp-server\\campus_server_safe.py"
+      ]
+    }
+  }
+}
+On macOS the paths look like /Users/you/ai-workshop/.venv/bin/python and /Users/you/ai-workshop/lu14-mcp-server/campus_server_safe.py. In JSON, Windows backslashes must be doubled. If the file already has other servers, add "campus" inside the existing mcpServers block rather than replacing it.
+Run it. Quit Claude Desktop completely (not just close the window) and reopen it. Click the “+” (add files, connectors and more) button in the message box, then Connectors; campus should be listed with its two tools. Ask: “How many mentor vacancies are open at LPU, and who joins SRM AP this week?”
+What you should see (illustrative; model wording varies):
+[Claude asks permission to use open_vacancies]  -> Allow
+[Claude asks permission to use mentors_joining_this_week] -> Allow
+LPU has 5 open mentor vacancies. At SRM AP, Asha R and Karthik S
+are expected to join this week.
+Then ask about “Vellore”. You should see the model receive the “unknown campus; valid: …” message and tell you the campus is not in the data, instead of inventing a number.
+### Try this yourself
+Rewrite the docstring of open_vacancies to something vague (“gets data”). Restart Claude Desktop and ask the same question. Does the model still pick the tool? Restore it and note the difference.
+Add a third read-only tool, campuses_with_no_vacancies(), that takes no input and returns a list. Test it in the Inspector first, then in Claude Desktop.
+Replace the in-file dictionary with a CSV file (campuses.csv) read with Python’s csv module at start-up. Keep the validation. Explain in two lines why the server should read the file with an absolute path built from Path(__file__).parent.
+### If something goes wrong
+ModuleNotFoundError: No module named 'mcp.server.fastmcp': you are following a version 1 tutorial with version 2 installed. Use from mcp.server import MCPServer.
+Server missing from Claude Desktop: check the JSON is valid (a missing comma breaks it), paths are absolute, and you fully quit the app. Logs are in ~/Library/Logs/Claude (macOS) or %APPDATA%\Claude\logs (Windows); look at mcp-server-campus.log.
+ModuleNotFoundError: No module named 'mcp' in the log: the command points to a Python without the package. Use the venv’s python.exe or bin/python, not plain python.
+Never use print() inside a stdio server: printing writes to the same pipe as the protocol and corrupts messages. Use logging to a file, or return values.

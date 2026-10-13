@@ -1,0 +1,158 @@
+# Slide 13 · From laptop to a public URL
+## Explanation
+Shipping means turning a script that runs on your laptop into a web page anyone can open from a link, with its code on GitHub and its secrets kept out of that code. Three pieces do the work: Git and GitHub for the code and its history, Streamlit to turn a Python file into a web app with free hosting, and the host’s secret settings for the API key.
+An everyday analogy: opening a small shop. GitHub is the registered office where the plans and the full record of changes are kept; employers look at it the way a lender looks at a company’s filings. Streamlit Community Cloud is the shop space, free for small businesses. The API key is the cash-box key: you hand it to the shop manager privately (the secrets settings), you never pin it to the noticeboard (the public code).
+How it works, step by step:
+You write app.py using Streamlit commands such as st.title and st.chat_input. Running streamlit run app.py starts a small web server on your laptop and opens it in the browser.
+Streamlit runs your whole file top to bottom every time the user does something. To remember things between those runs (like the chat so far), you store them in st.session_state, a dictionary that survives reruns.
+You list the libraries the app needs in requirements.txt, so the host can install them.
+You commit the code to git and push it to a GitHub repository. Your key is not in the code; locally it lives in .streamlit/secrets.toml, which .gitignore keeps out of git.
+On Streamlit Community Cloud you pick the repo, branch and file, paste the secret into the dashboard, and deploy. You get a public link ending in streamlit.app.
+Every later git push updates the live app automatically.
+Why it matters at work: a recruiter will spend a minute on your work. A live link they can click, and a README that lets a stranger run it, says more than a screenshot. Leaked keys are a common and expensive beginner mistake; doing secrets properly from the first project builds the habit employers expect.
+Common misconceptions:
+“It works on my machine, so it will work online.” The host starts fresh: it knows only what is in the repo and requirements.txt, plus the secrets you pasted.
+“I’ll delete the key from the code in the next commit.” Git keeps history. A key that was ever pushed must be treated as leaked: revoke it and make a new one.
+“Streamlit keeps variables between clicks.” Only what is in st.session_state. Ordinary variables reset on every rerun.
+“Free hosting runs forever.” Free apps go to sleep after a period without visitors and wake when someone opens them. Fine for a portfolio, not for a business.
+Key terms:
+Repository (repo): a project folder tracked by git, with its full history.
+Commit / push: save a snapshot locally / upload commits to GitHub.
+.gitignore: a file listing paths git must never track, such as secrets and the virtual environment.
+requirements.txt: a list of Python packages the app needs, one per line.
+Secrets: private settings (keys, passwords) given to the app by the host, read in Streamlit with st.secrets.
+### What to look for when evaluating
+A working public link that a stranger can open and use, tested in a private browser window.
+A README that lets a classmate run the app locally from a fresh clone without asking questions.
+No key in any commit: .streamlit/secrets.toml is in .gitignore, and the history is clean.
+The app shows a clear message, not a crash, when the key is missing or the API fails.
+A sensible commit history: several small commits with plain messages, not one “final” dump.
+## Worked examples
+### Setup
+Folder: ai-workshop/lu06-ship-it/. You need a free GitHub account and a free Streamlit Community Cloud account (sign in at share.streamlit.io with GitHub). The model is gemini-3.8-flash, current when written; model names change, so update MODEL if needed.
+cd ai-workshop
+mkdir -p lu06-ship-it/.streamlit && cd lu06-ship-it
+pip install streamlit google-genai
+Create .streamlit/secrets.toml for local use. Paste your own key between the quotes:
+GEMINI_API_KEY = "paste-your-key-here"
+Create .gitignore before the first commit:
+.streamlit/secrets.toml
+.venv/
+__pycache__/
+### Example 1 — A chat app in the browser
+File: app.py. It reads the key from Streamlit secrets first and falls back to the environment variable, so it works both online and on a laptop set up as in Chapter 0.
+"""A placement-mentor chatbot in the browser. Run: streamlit run app.py"""
+import os
+
+import streamlit as st
+from google import genai
+from google.genai import types
+
+MODEL = "gemini-3.8-flash"
+SYSTEM = "You are a friendly placement mentor. Answer in under 100 words."
+
+
+def get_api_key():
+    """Host secrets first (Streamlit Cloud), then the environment."""
+    try:
+        return st.secrets["GEMINI_API_KEY"]
+    except (KeyError, FileNotFoundError):  # no secrets file or no key
+        return os.environ.get("GEMINI_API_KEY")
+
+
+st.title("Placement Mentor")
+api_key = get_api_key()
+if not api_key:
+    st.error("No GEMINI_API_KEY found. See README for setup.")
+    st.stop()  # end this run cleanly; nothing below executes
+
+client = genai.Client(api_key=api_key)
+
+# session_state survives reruns: Streamlit re-runs this file on every click.
+if "messages" not in st.session_state:
+    st.session_state.messages = []  # list of {"role": ..., "text": ...}
+
+for msg in st.session_state.messages:  # redraw the conversation so far
+    st.chat_message(msg["role"]).write(msg["text"])
+
+if question := st.chat_input("Ask about placements, résumés, interviews"):
+    st.chat_message("user").write(question)
+    st.session_state.messages.append({"role": "user", "text": question})
+    # Resend the whole history: the API itself remembers nothing.
+    history = [types.Content(role="model" if m["role"] == "assistant"
+                             else "user", parts=[types.Part(text=m["text"])])
+               for m in st.session_state.messages]
+    with st.spinner("Thinking..."):
+        reply = client.models.generate_content(
+            model=MODEL, contents=history,
+            config=types.GenerateContentConfig(system_instruction=SYSTEM))
+    st.chat_message("assistant").write(reply.text)
+    st.session_state.messages.append(
+        {"role": "assistant", "text": reply.text})
+A few lines worth explaining. if question := st.chat_input(...) both reads the box and checks it is not empty (the := is Python’s “assign and test” operator). Streamlit’s chat bubbles use the roles user and assistant, while Gemini uses user and model, so the list comprehension translates. st.stop() ends the run politely when there is no key. The app keeps history itself, exactly as Slide 11 explained.
+Run it:
+streamlit run app.py
+What you should see (illustrative): the terminal prints a Local URL: http://localhost:8501 line and your browser opens a page titled “Placement Mentor” with a chat box at the bottom. Type a question; your message appears in a user bubble, a spinner shows briefly, and the mentor’s reply appears below. Ask a follow-up that depends on the first answer to confirm history works. Press Ctrl+C in the terminal to stop.
+### Example 2 — Deploy to a public link
+Step 1: create requirements.txt. The host installs exactly these.
+streamlit
+google-genai
+Step 2: create README.md, written for a stranger:
+# Placement Mentor
+
+A chatbot that answers placement questions, built with Streamlit
+and the Gemini API. Live app: <your streamlit.app link>
+
+## Run it on your computer
+1. Install Python 3.11 or later.
+2. git clone <your repo link> and cd into the folder.
+3. python -m venv .venv, then activate it.
+4. pip install -r requirements.txt
+5. Get a free key at Google AI Studio and either set the
+   GEMINI_API_KEY environment variable or create
+   .streamlit/secrets.toml with: GEMINI_API_KEY = "your-key"
+6. streamlit run app.py
+
+## Notes
+Never commit your key. Model replies may be wrong; check them.
+Step 3: commit and push. First create an empty repository on github.com (no README, so there is nothing to merge), then copy its URL.
+git init
+git add .
+git status
+git commit -m "Placement mentor chat app"
+git branch -M main
+git remote add origin https://github.com/your-username/placement-mentor.git
+git push -u origin main
+Read the git status output before committing: secrets.toml must not be listed. If it is, stop and fix .gitignore.
+Step 4: deploy on Streamlit Community Cloud (steps as of October 2026; the screens change occasionally):
+Go to share.streamlit.io and click Create app, then choose the option for an app you already have on GitHub.
+Fill in Repository (your-username/placement-mentor), Branch (main) and File path (app.py). Optionally choose a custom App URL.
+Open Advanced settings. Pick the Python version you used locally. In Secrets, paste the same line as your local file: GEMINI_API_KEY = "your-key". Click Save.
+Click Deploy. The build log appears; the first build takes a few minutes.
+To change the secret later: from the workspace, open your app’s menu, choose Settings, then the Secrets tab, edit and Save.
+What you should see (illustrative): a link like https://placement-mentor.streamlit.app showing the same chat page. Open it in a private window, or on your phone, to test it as a stranger would.
+Common deploy errors:
+Symptom
+Likely cause
+Fix
+ModuleNotFoundError in log
+Package missing
+Add it to requirements.txt, push
+“No GEMINI_API_KEY found”
+Secret not set
+Add it in Settings, Secrets
+Secret ignored
+Wrong name or quotes
+Use GEMINI_API_KEY = "..." exactly
+App asleep
+No recent visitors
+Click the wake-up button and wait
+### Try this yourself
+Add a sidebar button (st.sidebar.button("New chat")) that clears st.session_state.messages. Push and confirm the live app updates by itself.
+Ask a classmate to follow only your README on their laptop. Every question they ask you is a missing line; add it.
+Wrap the generate_content call in try/except using the error classes from Slide 11, and show st.warning(...) instead of a red traceback when the API is busy. Test it by temporarily setting a wrong key in the dashboard secrets.
+### If something goes wrong
+git push asks for a password and rejects it: GitHub no longer accepts account passwords for git. Sign in through the browser prompt, use GitHub Desktop, or create a personal access token.
+You pushed a key by mistake: revoke it in Google AI Studio immediately and create a new one. Deleting the file in a new commit is not enough.
+“No GEMINI_API_KEY found” locally: there is no .streamlit/secrets.toml in the folder you ran from and the environment variable is not set in this terminal. Create one of them. (The try/except in get_api_key is what turns Streamlit’s missing-secrets error into this friendly message.)
+The live app shows an old version: check the push reached GitHub, then use Manage app and Reboot app.

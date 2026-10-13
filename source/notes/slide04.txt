@@ -1,0 +1,25 @@
+# Slide 04 · The revised plan
+The workshop has 18 learning units (LU1 to LU18), split across three stages that follow the CS degree. Each stage ends with something working and visible.
+Year 1 (about 10 hours): becoming an AI-native developer
+LU1 AI stack and roles
+LU2 AI-assisted coding
+LU3 Designing an AI feature
+LU4 First LLM API call
+LU5 Prompts and structured output
+LU6 Ship it: deploy
+Years 2–3 (about 12 hours): building AI into products, by hand
+LU7 Embeddings and vector search
+LU8 RAG chatbot
+LU9 Tool calling by hand
+LU10 Agent loop from scratch
+LU11 Memory and state
+LU12 Port to LangChain
+Year 4 (about 13 hours): production-grade systems
+LU13 MCP concepts
+LU14 Build an MCP server
+LU15 Workflows with LangGraph
+LU16 Multi-agent with CrewAI
+LU17 Production hardening
+LU18 Capstone
+Read the plan as a ladder. Year 1 gives every student Job 1 (building with AI) and a first taste of Job 2: one API call, one well-structured prompt, one deployed app. Years 2–3 build the core Job 2 pieces with plain Python, so students see the machinery. Year 4 adds the industry frameworks and protocols, plus the work of making a system reliable, and closes with a capstone.
+The hours are modest by design. This workshop sits alongside the main CS curriculum; LLM fundamentals and evaluation methods are taught in depth separately on TinkerLLM.

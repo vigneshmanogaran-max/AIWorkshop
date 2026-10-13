@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workshop Lab · Mentor dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #f3f5f7; --surface: #ffffff; --surface-2: #e9edf1; --fg: #16202a; --muted: #586473; --line: #d5dce3;
+  --accent: #0b6e69; --accent-soft: #d9efed; --fail: #b42318; --fail-soft: #fbe4e1; --heat-0: #f3f5f7;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #0e1317; --surface: #151b21; --surface-2: #1c242c; --fg: #e4e9ee; --muted: #98a4b1; --line: #29333d; --accent: #3cb8ae; --accent-soft: #123532; --fail: #f07a6b; --fail-soft: #3a1714; --heat-0: #151b21; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --bg: #0e1317; --surface: #151b21; --surface-2: #1c242c; --fg: #e4e9ee; --muted: #98a4b1; --line: #29333d; --accent: #3cb8ae; --accent-soft: #123532; --fail: #f07a6b; --fail-soft: #3a1714; --heat-0: #151b21; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--f-body); }
+header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
+header b { font: 600 18px/1 var(--f-display); }
+header .muted { color: var(--muted); font-size: 12.5px; }
+.spacer { flex: 1; }
+a { color: var(--accent); }
+.btn { display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; }
+.btn:hover { background: var(--surface-2); }
+select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: inherit; }
+main { padding: 16px; max-width: 1400px; margin: 0 auto; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+.tile .n { font: 600 28px/1.1 var(--f-display); }
+.tile .l { color: var(--muted); font-size: 12.5px; }
+section { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 20px; }
+h2 { font: 600 17px/1.2 var(--f-display); margin: 0 0 4px; }
+.note { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: separate; border-spacing: 2px; font-size: 12.5px; }
+th { font-weight: 600; text-align: left; color: var(--muted); white-space: nowrap; padding: 4px 6px; }
+th.u { text-align: center; min-width: 46px; }
+td { padding: 0; }
+td.c { text-align: right; padding: 4px 8px; color: var(--muted); font-family: var(--f-mono); }
+td.name { padding: 4px 8px 4px 0; white-space: nowrap; font-weight: 500; }
+td.cell { min-width: 46px; height: 32px; text-align: center; border-radius: 4px; font-family: var(--f-mono); font-size: 12px; cursor: default; }
+tr.all td.name { font-weight: 700; }
+tr.all td.cell { outline: 1px solid var(--line); }
+.legend { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.legend span.sw { width: 22px; height: 12px; border-radius: 3px; display: inline-block; }
+.fails { width: 100%; border-spacing: 0; }
+.fails th, .fails td { padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; text-align: left; }
+.fails th { border-top: 0; }
+.fails td.num { text-align: right; font-family: var(--f-mono); white-space: nowrap; }
+.bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--fail); min-width: 2px; }
+.barcell { width: 22%; min-width: 120px; padding-top: 12px !important; }
+.ex { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.empty { color: var(--muted); padding: 24px; text-align: center; }
+.err { color: var(--fail); }
+.tip { position: fixed; pointer-events: none; background: var(--fg); color: var(--bg); font-size: 12px; padding: 6px 8px; border-radius: 6px; max-width: 280px; z-index: 10; }
+</style>
+</head>
+<body>
+<header>
+  <b>Workshop Lab · Mentor dashboard</b>
+  <span class="muted" id="when"></span>
+  <span class="spacer"></span>
+  <label class="muted" for="campus">Failing checks for</label>
+  <select id="campus"><option value="">All campuses</option></select>
+  <button class="btn" id="refresh" type="button">Refresh</button>
+  <a class="btn" id="sheet" href="#" target="_blank" rel="noopener" hidden>Open the Sheet</a>
+</header>
+<main id="main"><p class="empty">Loading…</p></main>
+<div class="tip" id="tip" hidden></div>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let D = null;
+
+function load() {
+  $("#main").innerHTML = '<p class="empty">Loading…</p>';
+  google.script.run
+    .withSuccessHandler((d) => { D = d; render(); })
+    .withFailureHandler((e) => { $("#main").innerHTML = `<p class="empty err">${esc(e && e.message || e)}</p>`; })
+    .getDashboard();
+}
+
+// One hue, light to dark: share of the campus's students who finished the unit.
+function heat(p) {
+  if (p <= 0) return "var(--heat-0)";
+  const pct = Math.round(18 + p * 82);
+  return `color-mix(in srgb, var(--accent) ${pct}%, var(--surface))`;
+}
+
+function render() {
+  const t = D.totals;
+  $("#when").textContent = "Updated " + new Date(D.generated).toLocaleString();
+  if (D.sheetUrl) { $("#sheet").href = D.sheetUrl; $("#sheet").hidden = false; }
+  const sel = $("#campus"), cur = sel.value;
+  sel.innerHTML = '<option value="">All campuses</option>' + D.campuses.map((c) => `<option>${esc(c)}</option>`).join("");
+  sel.value = D.campuses.includes(cur) ? cur : "";
+
+  const tiles = [[t.students, "students have opened the lab"], [t.activeWeek, "opened it in the last 7 days"], [t.passes, "exercises passed in all"], [t.liveRuns, "exercises run live with a key"]];
+  const rows = D.campuses.filter((c) => D.studentsPerCampus[c]).concat(["All campuses"]);
+  const grid = `<div class="scroll"><table aria-label="Completion by campus and unit">
+    <thead><tr><th>Campus</th><th class="u" title="Students who have opened the lab">Students</th>${D.units.map((u) => `<th class="u" title="${esc(u.title)}">${esc(u.code)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((c) => {
+      const n = D.studentsPerCampus[c] || 0;
+      return `<tr class="${c === "All campuses" ? "all" : ""}"><td class="name">${esc(c)}</td><td class="c">${n}</td>${D.units.map((u) => {
+        const g = D.grid[c][u.id]; const p = n ? g.completed / n : 0;
+        const dark = p > 0.55;
+        return `<td class="cell" style="background:${heat(p)};color:${dark ? "#fff" : "var(--fg)"}" data-tip="${esc(`${c} · ${u.code} ${u.title}\n${g.completed} of ${n} finished every exercise (${Math.round(p * 100)}%)\n${g.started} started`)}">${g.completed ? Math.round(p * 100) + "%" : g.started ? "·" : ""}</td>`;
+      }).join("")}</tr>`;
+    }).join("")}</tbody></table></div>
+    <div class="legend">0%<span class="sw" style="background:${heat(0.01)}"></span><span class="sw" style="background:${heat(0.25)}"></span><span class="sw" style="background:${heat(0.5)}"></span><span class="sw" style="background:${heat(0.75)}"></span><span class="sw" style="background:${heat(1)}"></span>100% of the campus's students finished the unit · "·" = started, none finished yet</div>`;
+
+  $("#main").innerHTML = `<div class="tiles">${tiles.map(([n, l]) => `<div class="tile"><div class="n">${Number(n).toLocaleString()}</div><div class="l">${esc(l)}</div></div>`).join("")}</div>
+    <section><h2>Completion by unit and campus</h2><p class="note">A unit counts as finished when a student has passed every exercise and quiz in it. Hover a cell for the numbers.</p>
+      ${t.students ? grid : '<p class="empty">No students yet.</p>'}</section>
+    <section><h2>Checks students fail most often</h2><p class="note" id="failNote"></p><div id="fails"></div></section>`;
+  renderFails();
+}
+
+function renderFails() {
+  const c = $("#campus").value;
+  const list = D.fails.map((f) => Object.assign({}, f, { n: c ? (f.byCampus[c] || 0) : f.students })).filter((f) => f.n > 0)
+    .sort((a, b) => b.n - a.n || b.failures - a.failures).slice(0, 25);
+  $("#failNote").textContent = `Each row is one check in one exercise. "Students" counts everyone${c ? " at " + c : ""} who failed it at least once. "Still failing" counts those who haven't passed the exercise since.` + (c ? " Total failures and still failing are across all campuses." : "");
+  if (!list.length) { $("#fails").innerHTML = '<p class="empty">No failed checks yet.</p>'; return; }
+  const max = Math.max(...list.map((f) => f.n));
+  $("#fails").innerHTML = `<div class="scroll"><table class="fails"><thead><tr><th>Check</th><th>Exercise</th><th class="num">Students</th><th></th><th class="num">Total failures</th><th class="num">Still failing</th></tr></thead><tbody>
+    ${list.map((f) => `<tr><td>${esc(f.label)}</td><td class="ex">${esc(f.unit.replace(/^lu0?/, "LU"))} · ${esc(f.title)}</td><td class="num">${f.n}</td>
+      <td class="barcell"><div class="bar" style="width:${(f.n / max) * 100}%"></div></td><td class="num">${f.failures}</td><td class="num">${f.stillFailing}</td></tr>`).join("")}
+  </tbody></table></div>`;
+}
+
+// Hover tooltip for the grid cells
+document.addEventListener("pointerover", (e) => {
+  const td = e.target.closest("[data-tip]"); const tip = $("#tip");
+  if (!td) { tip.hidden = true; return; }
+  tip.textContent = ""; td.dataset.tip.split("\n").forEach((l, i) => { const d = document.createElement("div"); d.textContent = l; if (!i) d.style.fontWeight = 600; tip.appendChild(d); });
+  tip.hidden = false;
+});
+document.addEventListener("pointermove", (e) => { const tip = $("#tip"); if (tip.hidden) return; tip.style.left = Math.min(e.clientX + 12, innerWidth - 290) + "px"; tip.style.top = e.clientY + 14 + "px"; });
+$("#campus").onchange = () => D && renderFails();
+$("#refresh").onclick = load;
+load();
+</script>
+</body>
+</html>

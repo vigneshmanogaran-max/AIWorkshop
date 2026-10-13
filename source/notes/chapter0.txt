@@ -1,0 +1,164 @@
+# Chapter 0 · Setting up your machine
+Every worked example in this guide runs on the same small set of tools. Set them up once, carefully, and the rest of the guide becomes “open a folder, paste a file, run one command”. Expect this chapter to take 45 to 60 minutes the first time. Do it on the laptop you will actually use in sessions.
+You need five things: Python (the language), VS Code (the editor), git and GitHub (to save and publish your work), a virtual environment (a private box of libraries for this workshop), and a Gemini API key (your permission slip to call Google’s model from code).
+## Step 1 — Install Python 3.11 or newer
+Python is the programming language every example uses. We need version 3.11 or newer because some libraries used later (LangGraph, CrewAI, the MCP SDK) no longer support older versions.
+Windows
+Go to python.org, open Downloads, and download the latest Python 3 installer for Windows (64-bit).
+Run the installer. On the first screen, tick “Add python.exe to PATH” before clicking Install Now. This is the single most common setup mistake. PATH is the list of folders Windows searches when you type a command; if Python is not on it, the terminal will say “python is not recognised”.
+Open a new terminal (Start menu, type “Terminal” or “PowerShell”) and check:
+python --version
+You should see Python 3.11.x or higher. If Windows opens the Microsoft Store instead, see the troubleshooting table at the end of this chapter.
+macOS
+Go to python.org, open Downloads, and download the latest Python 3 macOS installer. Run it.
+After install, open the Python folder in Applications and double-click “Install Certificates.command”. This lets Python make secure web requests.
+Open Terminal (Cmd + Space, type “Terminal”) and check:
+python3 --version
+On macOS the command is python3, not python. The old python name may be missing or point to something else.
+## Step 2 — Install VS Code and the Python extension
+VS Code is a free code editor from Microsoft. Download it from code.visualstudio.com and install it with default options. On Windows, tick “Add to PATH” and “Open with Code” if offered.
+Open VS Code, click the Extensions icon on the left bar (four small squares), search for Python (publisher: Microsoft) and install it. This gives you colour-coding, error underlines and a Run button for Python files.
+VS Code has a built-in terminal: menu Terminal → New Terminal. Use it for every command in this guide, so your terminal is always “standing in” the right folder.
+## Step 3 — Install git and create a GitHub account
+git is a tool that saves snapshots of your project (called commits) so you can go back in time. GitHub is a website that stores those snapshots online. In LU6 you will deploy an app straight from GitHub, so you need both early.
+Windows: download “Git for Windows” from git-scm.com and install with the default options.
+macOS: in Terminal run git --version. If git is missing, macOS offers to install the “Command Line Tools”; accept.
+Then create a free account at github.com (use your college email if you want student benefits later). Tell git who you are, once:
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+## Step 4 — Create the shared project folder and virtual environment
+All units live inside one folder called ai-workshop. Inside it we create a virtual environment, a private copy of Python’s library store kept in a hidden folder called .venv. Think of it as a separate pencil box for this course: whatever you install for the workshop goes in this box, and does not mix with other projects on your laptop.
+Windows (PowerShell, in VS Code’s terminal)
+cd $HOME\Documents
+mkdir ai-workshop
+cd ai-workshop
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+If PowerShell refuses with “running scripts is disabled on this system”, run this once and then activate again:
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+In the older Command Prompt (cmd), the activate command is .venv\Scripts\activate.bat instead.
+macOS (Terminal or VS Code’s terminal)
+cd ~/Documents
+mkdir ai-workshop
+cd ai-workshop
+python3 -m venv .venv
+source .venv/bin/activate
+How to tell it is active. Your prompt now starts with (.venv), for example (.venv) PS C:\Users\asha\Documents\ai-workshop>. Once active, python (on both systems) means the workshop’s Python. You can confirm:
+python -c "import sys; print(sys.prefix)"
+The printed path should end in ai-workshop/.venv (or ai-workshop\.venv).
+You must activate the environment every time you open a new terminal. To leave it, type deactivate. In VS Code, open the ai-workshop folder (File → Open Folder), then press Ctrl+Shift+P (Cmd+Shift+P on Mac), choose “Python: Select Interpreter” and pick the one inside .venv. VS Code will then activate it for you in new terminals.
+## Step 5 — Get a free Gemini API key
+An API key is a long secret string that identifies you to Google when your code calls the model. Anyone with your key can use your quota, so treat it like a UPI PIN.
+Go to Google AI Studio (aistudio.google.com) and sign in with a Google account.
+Click Get API key, then Create API key. Accept the default project or create one called ai-workshop.
+Copy the key. Do not paste it into chat groups, documents or code.
+## Step 6 — Store the key as an environment variable
+An environment variable is a named value that your operating system hands to every program you start. The Gemini SDK looks for one named exactly GEMINI_API_KEY. If it finds it, you never need to type the key in code.
+Why never paste the key into code. Code gets copied, shared on screens, pushed to GitHub and pasted into AI assistants. Automated bots scan public GitHub for keys within minutes. A key in an environment variable stays on your laptop; your code only says “use whatever key this machine has”.
+Windows. In a terminal, run (with your real key inside the quotes):
+setx GEMINI_API_KEY "paste-your-key-here"
+setx saves the variable permanently, but only for terminals opened after you run it. Close VS Code completely and reopen it. Alternatively, use the Start menu: search “Edit environment variables for your account”, click New, name GEMINI_API_KEY, value your key.
+macOS. The default shell (zsh) reads a settings file called ~/.zshrc each time a terminal opens. Add the key there:
+echo 'export GEMINI_API_KEY="paste-your-key-here"' >> ~/.zshrc
+source ~/.zshrc
+Check it on either system (this prints only the first six characters):
+python -c "import os; print(os.environ.get('GEMINI_API_KEY', 'MISSING')[:6])"
+If you see MISSING, the terminal was opened before the key was set. Open a fresh one.
+## Step 7 — Install the SDK and run a smoke test
+An SDK (software development kit) is a library that wraps a web API in friendly Python functions. With .venv active, from inside ai-workshop:
+pip install google-genai
+Create ai-workshop/hello.py:
+# hello.py - checks that Python, the SDK and your API key all work.
+from google import genai
+
+MODEL = "gemini-3.8-flash"  # model names change; see the note in the text
+
+# genai.Client() finds GEMINI_API_KEY in your environment by itself.
+client = genai.Client()
+
+response = client.models.generate_content(
+    model=MODEL,
+    contents="Say hello to a new AI workshop student in one short line.",
+)
+print("Model replied:", response.text)
+Run it:
+python hello.py
+What you should see (illustrative; the wording will differ every time):
+Model replied: Welcome aboard! Let's build something brilliant together.
+If you get any reply from the model, your whole setup works.
+About the model name. This guide uses gemini-3.8-flash, which Google’s documentation listed in October 2026 as a current, stable model with a free tier. Model names change every few months. If you get a “model not found” error, open Google AI Studio or run the model-listing script in Slide 08 and substitute a current “Flash” model. Every example keeps the name in one MODEL = ... line at the top for exactly this reason.
+## Step 8 — The folder layout used in this guide
+Each unit gets its own subfolder inside ai-workshop. The .venv is shared by all of them, so you install packages once.
+ai-workshop/
+  .venv/                  virtual environment (never committed)
+  .gitignore
+  hello.py
+  lu01-ai-stack/
+  lu02-ai-assisted-coding/
+  lu03-ai-feature-design/
+  lu04-first-api-call/
+  lu05-prompts-structured/
+  lu06-deploy/
+  lu07-embeddings/
+  ...
+  lu18-capstone/
+Each worked example names its folder exactly in its “Setup” step. Run examples from inside that folder, for example cd lu04-first-api-call then python first_call.py.
+## Step 9 — A .gitignore and your first commit
+A .gitignore file lists things git should never save. Create ai-workshop/.gitignore with:
+.venv/
+.env
+secrets.toml
+.streamlit/secrets.toml
+__pycache__/
+*.pyc
+.DS_Store
+.env and secrets.toml are files later units use to hold keys for deployment; they must never reach GitHub. __pycache__ is Python’s scratch output. .DS_Store is a macOS clutter file. Now save a first snapshot:
+git init
+git add .
+git commit -m "Workshop setup"
+Run git status and check that .venv does not appear in the list. If it does, the .gitignore is misnamed (on Windows, Notepad sometimes saves it as .gitignore.txt).
+## Free-tier limits: what to expect
+Google’s Gemini API has a free tier for several current Flash and Flash-Lite models. Three things matter for students:
+Limits exist and change. Free use is capped by requests per minute and requests per day, per project (not per key, so making extra keys does not help). Google no longer publishes one fixed table; your actual limits are shown in AI Studio on the rate-limit page. Do not memorise numbers from blogs.
+Hitting a limit is normal. You will see an error mentioning 429 or RESOURCE_EXHAUSTED. Wait a minute (or until the next day for daily caps) and try again. In loops, add a short pause between calls.
+Free-tier content may be used by Google to improve its products, according to Google’s pricing page. Never send real student records, fee data, passwords or anything confidential through a free key. Use made-up data in exercises.
+## Troubleshooting
+Symptom
+Likely cause
+Fix
+python not recognised (Windows)
+PATH box not ticked
+Re-run installer, choose Modify, tick Add to PATH
+Microsoft Store opens
+Store alias for python
+Settings, App execution aliases, turn off python
+python not found (Mac)
+Mac uses python3
+Use python3 until venv is active
+Scripts disabled (PowerShell)
+Execution policy
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+No (.venv) in prompt
+Not activated
+Run the activate command again
+No module named google
+venv not active, or wrong interpreter
+Activate venv; select .venv interpreter in VS Code
+Key MISSING
+Old terminal
+Close and reopen terminal or VS Code
+API key not valid
+Typo or extra space
+Copy the key again from AI Studio; re-run setx
+404 model not found
+Model name retired
+Use a current model listed in AI Studio
+429 RESOURCE_EXHAUSTED
+Free-tier limit hit
+Wait and retry; slow down loops
+SSL certificate error (Mac)
+Certificates not installed
+Run Install Certificates.command
+.venv shows in git status
+.gitignore misnamed
+Rename file to exactly .gitignore

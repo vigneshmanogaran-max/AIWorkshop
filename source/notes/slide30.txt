@@ -1,0 +1,19 @@
+# Slide 30 · How to judge the delivery
+This slide is for evaluating trainers and cohorts, not individual students. The question is: is real learning happening, or a performance of it? Each row on the slide contrasts a good signal with a warning sign.
+Live demos. Good: the mentor codes live, hits real errors and fixes them in front of students, explaining how they read the error. Warning: pre-recorded videos or code pasted in whole blocks. Students learn debugging by watching it.
+Student builds. Good: every student’s project is different in topic, data or design. Warning: thirty identical projects with the same names and the same bugs, which means a tutorial was followed, not understood.
+Understanding. Good: students explain their own code line by line in the viva and can change it on request. Warning: “the AI wrote it” as the answer to “why does this line exist?”. Using AI is fine; not understanding the result is not.
+Currency. Good: library versions are checked this term, and the trainer can name what changed recently (for example the MCP SDK’s FastMCP to MCPServer rename in version 2). Warning: material built on retired APIs or model names, with students fixing import errors the trainer did not anticipate.
+Evidence. Good: public links to working apps and GitHub repositories with commit history over weeks. Warning: screenshots only, or a single “initial commit” containing the whole project.
+### Classroom-observation checklist
+Use this during a 30–45 minute unannounced visit. Tick what you actually see.
+The trainer writes or edits code live during the session.
+At least one real error appears and is diagnosed aloud.
+Students are typing, not only watching, for at least half the time.
+The trainer asks students to predict an output before running it.
+Library versions or docs pages are shown and dated this term.
+Two randomly chosen students can explain what their current code does.
+Students’ screens show different projects or data, not one identical one.
+The trainer mentions cost, limits or a failure mode, not only success.
+The session ends with something committed or pushed by students.
+Seven or more ticks over two visits suggests healthy delivery. Four or fewer is a reason for a conversation and a follow-up visit.

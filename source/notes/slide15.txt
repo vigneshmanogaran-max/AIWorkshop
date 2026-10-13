@@ -1,0 +1,158 @@
+# Slide 15 · Embeddings: meaning as coordinates
+## Explanation
+In one sentence: an embedding is a long list of numbers that an AI model produces for a piece of text, arranged so that texts with similar meanings get similar numbers.
+An everyday analogy. Think of a large campus map. Every building has a grid position. The library and the reading room are close together; the hostel mess is on the other side. You do not need to read the sign on a building to know two places are related, you can just measure the distance between them. An embedding model gives every sentence a position on a “meaning map”. The map has hundreds or thousands of directions instead of two, but the idea is the same: close means related.
+How it works, step by step.
+You send a piece of text to an embedding model (a model trained only to place text on the meaning map, not to chat).
+It returns a vector: a fixed-length list of numbers, for example 3,072 numbers for Google’s gemini-embedding-001.
+You do the same for a question.
+You measure how close the question’s vector is to each stored vector. The usual measure is cosine similarity: 1.0 means pointing the same way (same meaning), close to 0 means unrelated.
+You return the closest ones.
+So “fees due date” lands near “When is the tuition deadline?” and “Is there a fine for late payment?”, even though they share almost no words. It lands far from “hostel menu” and “mess timings”.
+Why it matters at work. Most workplace questions are worded differently from the documents that answer them. A student types “When must I clear my dues?”; the policy says “Semester tuition fees are due by the 10th”. Keyword search (matching exact words) finds nothing. Search by meaning finds it. This is the engine under every “chat with your documents” product, under duplicate-ticket detection and under “find similar resumes”.
+When you have thousands or millions of vectors, comparing the question with every one is slow. A vector database stores the vectors and uses clever indexes to find the nearest ones quickly. Common choices are Chroma (runs on your laptop, no account), pgvector (an add-on to the Postgres database many companies already run) and Pinecone (a paid cloud service).
+Common misconceptions.
+“The model understands the text.” It places text by patterns learnt from huge amounts of writing. Close usually means related, but not always correct or relevant.
+“Embeddings replace keyword search.” No. Exact things like roll numbers, course codes or “Rs 500” are often better found by keywords. Good systems combine both (see Slide 17).
+“Any two embeddings can be compared.” Only if the same model made them. Vectors from different models live on different maps.
+“A vector database is a new kind of AI.” It is storage plus a fast nearest-neighbour search. The intelligence is in the embedding model.
+Key terms.
+Embedding / vector: the list of numbers that represents a text’s meaning.
+Dimension: how many numbers are in the list (for example 768 or 3,072).
+Cosine similarity: a score of how closely two vectors point the same way.
+Nearest-neighbour search: finding the stored vectors closest to a query vector.
+Vector database: software that stores vectors and does nearest-neighbour search fast.
+### What to look for when evaluating
+Can the student show one question that keyword search misses but vector search finds, and explain why in plain words?
+Do they embed the question and the documents with the same model?
+Do they treat similarity scores as a ranking, not as a percentage of “correctness”?
+Does the trainer mention where keyword search still wins (codes, numbers, names)?
+Can they name a vector database and say what it does beyond plain Python?
+## Worked examples
+### Setup
+Folder: ai-workshop/lu07-embeddings/. With the virtual environment active:
+pip install google-genai numpy chromadb
+We use gemini-embedding-001. Google also offers a newer gemini-embedding-2. It works differently: if you pass it a list of texts it returns one combined vector, not one per text, and its vectors cannot be mixed with 001 vectors. To keep the code simple we stay with 001. Model names change, so check the Gemini embeddings documentation before a class.
+### Example 1 — Rank sentences by meaning
+File: embed_rank.py. It embeds six sentences and one query, then ranks the sentences by cosine similarity using plain numpy.
+# embed_rank.py - turn sentences into vectors and rank them by meaning
+import numpy as np
+from google import genai
+from google.genai import types
+
+client = genai.Client()  # reads GEMINI_API_KEY from the environment
+MODEL = "gemini-embedding-001"
+
+sentences = [
+    "When is the tuition deadline?",
+    "Is there a fine for late payment?",
+    "Last date to pay semester fees",
+    "What is on the hostel menu today?",
+    "Mess timings on Sunday",
+    "How do I reset my LMS password?",
+]
+query = "fees due date"
+
+# One call embeds the whole list; we get one vector per sentence
+docs = client.models.embed_content(
+    model=MODEL,
+    contents=sentences,
+    config=types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT"),
+)
+doc_vecs = np.array([e.values for e in docs.embeddings])
+
+q = client.models.embed_content(
+    model=MODEL,
+    contents=query,
+    config=types.EmbedContentConfig(task_type="RETRIEVAL_QUERY"),
+)
+q_vec = np.array(q.embeddings[0].values)
+
+
+def cosine(a, b):
+    # 1.0 = same direction (same meaning), near 0 = unrelated
+    return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))
+
+
+print("Vector length:", len(q_vec))
+scores = [(cosine(q_vec, v), s) for v, s in zip(doc_vecs, sentences)]
+for score, sentence in sorted(scores, reverse=True):
+    print(f"{score:.3f}  {sentence}")
+The task_type tells the model whether the text is something to be found (RETRIEVAL_DOCUMENT) or a search question (RETRIEVAL_QUERY); gemini-embedding-001 uses this to place them slightly better. The response holds a list called embeddings; each item’s .values is the list of numbers.
+Run it:
+python embed_rank.py
+What you should see (illustrative; exact scores will differ):
+Vector length: 3072
+0.812  Last date to pay semester fees
+0.744  When is the tuition deadline?
+0.701  Is there a fine for late payment?
+0.552  How do I reset my LMS password?
+0.531  Mess timings on Sunday
+0.519  What is on the hostel menu today?
+The point is the order: the three fee sentences come first. Notice that even unrelated sentences score around 0.5. Scores are only meaningful compared with each other.
+### Example 2 — Store in Chroma and beat keyword search
+File: chroma_vs_keyword.py. The question “When must I clear my dues?” shares no important word with any sentence. A naive keyword search finds nothing; Chroma, given our own Gemini vectors, finds the fee sentences.
+# chroma_vs_keyword.py - vector search finds what keyword search misses
+import chromadb
+from google import genai
+from google.genai import types
+
+client = genai.Client()
+MODEL = "gemini-embedding-001"
+
+
+def embed(texts, task):
+    result = client.models.embed_content(
+        model=MODEL, contents=texts,
+        config=types.EmbedContentConfig(task_type=task))
+    return [e.values for e in result.embeddings]
+
+
+sentences = [
+    "When is the tuition deadline?",
+    "Is there a fine for late payment?",
+    "Last date to pay semester fees",
+    "What is on the hostel menu today?",
+    "Mess timings on Sunday",
+    "How do I reset my LMS password?",
+]
+question = "When must I clear my dues?"
+
+# 1. Naive keyword search: does any important word appear?
+STOP = {"when", "must", "i", "my", "is", "the", "to", "a"}
+words = set(question.lower().strip("?").split()) - STOP
+hits = [s for s in sentences if words & set(s.lower().strip("?").split())]
+print("Keyword search found:", hits or "nothing")
+
+# 2. Vector search: store our own embeddings in an in-memory Chroma
+db = chromadb.EphemeralClient()  # use PersistentClient(path=...) to save
+col = db.get_or_create_collection(
+    "faq", metadata={"hnsw:space": "cosine"})
+col.add(ids=[f"s{i}" for i in range(len(sentences))],
+        documents=sentences,
+        embeddings=embed(sentences, "RETRIEVAL_DOCUMENT"))
+
+res = col.query(query_embeddings=embed([question], "RETRIEVAL_QUERY"),
+                n_results=3)
+print("Vector search found:")
+for doc, dist in zip(res["documents"][0], res["distances"][0]):
+    print(f"  {1 - dist:.3f}  {doc}")  # distance -> similarity
+"hnsw:space": "cosine" tells Chroma to measure closeness with cosine. Chroma reports distance (smaller is closer), so 1 - distance turns it back into similarity. The “stop words” are common words we ignore so the keyword search is not fooled by “when” or “is”.
+Run it:
+python chroma_vs_keyword.py
+What you should see (illustrative):
+Keyword search found: nothing
+Vector search found:
+  0.731  Last date to pay semester fees
+  0.702  Is there a fine for late payment?
+  0.688  When is the tuition deadline?
+Why keyword search missed: “clear” and “dues” never appear in the sentences. Why vector search found it: the embedding model has learnt from millions of texts that “clear my dues” and “pay fees” are used in the same situations, so it places them near each other.
+### Try this yourself
+Add two sentences of your own, one about placements and one about exam results, and a query for each. Check they rank first.
+Add output_dimensionality=768 inside EmbedContentConfig in Example 1. Do the rankings change? (Smaller vectors are cheaper to store; for gemini-embedding-001 Google advises normalising them, which our cosine function effectively does.)
+Find a question where keyword search wins, for example one containing a course code like “CS201”. Explain why vector search struggles with it.
+### If something goes wrong
+ValueError: No API key was provided or a 401/403 error: GEMINI_API_KEY is not set in this terminal. Re-open VS Code’s terminal after setting it (Chapter 0).
+404 ... model not found: the embedding model name has changed. Check the current name in the Gemini embeddings docs.
+Chroma InvalidArgumentError about the name: collection names need at least 3 characters (letters, numbers, ., _, -).
+Chroma error about embedding dimension: you added vectors of a different length to an existing collection. Use a new collection name or restart (the in-memory client forgets everything when the script ends).

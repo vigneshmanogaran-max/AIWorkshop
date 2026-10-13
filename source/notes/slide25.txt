@@ -1,0 +1,177 @@
+# Slide 25 · LangGraph: a workflow you can steer
+## Explanation
+In one sentence: LangGraph lets you lay out an AI process as a flowchart in code (boxes for steps, arrows for what happens next, and a shared record they all update), so that loops, branches, human sign-off and recovery after a crash are things you design rather than hope for.
+An everyday analogy. Think of how a circular to parents goes out at a college. A clerk drafts it. The academic coordinator checks it against the rules. If it fails, it goes back to the clerk with comments written on it. Once it passes, the principal signs. Only then does it go to the dispatch desk. A file folder travels with it carrying the draft and the comments. LangGraph is that office procedure in code: the people are nodes, the routes between desks are edges, and the file folder is the state.
+How it works, step by step.
+Define the state. A TypedDict (a Python dictionary with named, typed keys) describes what the folder holds, for example draft, notes, tries.
+Write nodes. Each node is a plain function that receives the current state and returns only the keys it wants to change. LangGraph merges the change into the state.
+Add edges. add_edge("draft", "check") means “after draft, always check”. START and END are the special entry and exit points.
+Add conditional edges. add_conditional_edges("check", route, {...}) runs a small function (route) that looks at the state and returns a label, which picks the next node. This is how you loop back (“redo”) or finish (“done”).
+Compile and run. app = graph.compile() checks the wiring; app.invoke(start_state) runs it.
+Pause for a human. Inside a node, interrupt(value) stops the run and hands value to whoever is driving the program. Later, app.invoke(Command(resume=answer), config) carries on from exactly that point, with answer returned from interrupt.
+Remember paused runs. For pausing to work, the graph needs a checkpointer, a component that saves the state after every step. InMemorySaver keeps it in memory (good for learning); a database-backed saver (for example SQLite, via the separate langgraph-checkpoint-sqlite package) survives a crash or restart. Each conversation or case gets a thread_id, like a file number.
+Why it matters at work. Many business processes are known in advance and must run the same way every time: draft, check, approve, send. A free-roaming agent loop (LU10) might skip the check or send without approval. A graph makes the order explicit and auditable. You can draw it, test each node alone, cap the number of loops, and prove a human approved every outgoing message.
+When not to use it. If you cannot draw the flow in advance (open-ended research, debugging, exploring a codebase), a plain agent loop with good tools is simpler. The slide’s rule: steps known and must be reliable, use a graph; path open-ended, use an agent loop. Many real systems mix them: a graph where one node is an agent.
+Common misconceptions.
+“LangGraph is an AI.” It is plumbing. The intelligence is in the model calls inside nodes; LangGraph decides order and keeps state.
+“Loops will run forever.” Only if you forget a stop condition. Always keep a counter in state and cap it.
+“Interrupt means the program waits on the screen.” It actually stops and saves. A web app can resume hours later, from a different server, given the same thread_id and a persistent checkpointer.
+Key terms.
+Node: one step, a Python function.
+Edge / conditional edge: a fixed or decided route to the next node.
+State: the shared record all nodes read and update.
+Checkpointer: saves state after each step so runs can pause and resume.
+Thread ID: the label that identifies one run’s saved history.
+### What to look for when evaluating
+The student can draw the graph on a whiteboard before showing code, and the code matches the drawing.
+Every loop has a cap stored in state, and the demo shows what happens when the cap is hit.
+Human approval uses interrupt with a checkpointer and a thread_id, not an input() buried inside a node.
+The trainer explains when a graph is overkill and a single call or agent loop would do.
+Library versions are current: imports such as from langgraph.types import interrupt, Command work on the installed version.
+## Worked examples
+### Setup
+Folder: ai-workshop/lu15-langgraph/
+Install: pip install langgraph langchain-google-genai (verified with langgraph 1.2 and langchain-google-genai 4.4, October 2026).
+ChatGoogleGenerativeAI reads GEMINI_API_KEY (or GOOGLE_API_KEY) from the environment, so the Chapter 0 setup is enough.
+Model: gemini-3.8-flash, as elsewhere in this guide. Model names change; if you get “model not found”, substitute a current Flash model.
+### Example 1 — Draft, check, loop back with notes (max 3 drafts)
+A parent has written in about attendance. The graph drafts a reply, a second model call reviews it, and if the reviewer is not satisfied the draft goes back with notes. It stops after three drafts no matter what.
+File: reply_graph.py
+"""LU15: draft -> check -> (loop back or finish), max 3 drafts."""
+from typing import TypedDict
+
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.graph import END, START, StateGraph
+
+llm = ChatGoogleGenerativeAI(model="gemini-3.8-flash", temperature=0.3)
+EMAIL = ("My son Arun (CSE, 2nd year) is shown at 62% attendance but he "
+         "says he attended. Why is he being stopped from exams?")
+
+
+class State(TypedDict):        # the shared notebook every node reads
+    draft: str
+    notes: str                 # reviewer feedback for the next draft
+    tries: int
+
+
+def draft(state: State) -> dict:
+    ask = (f"Write a polite reply (under 120 words) from the campus "
+           f"office to this parent email:\n{EMAIL}\n"
+           f"Reviewer notes to fix (may be empty): {state['notes']}")
+    text = llm.invoke(ask).text
+    return {"draft": text, "tries": state["tries"] + 1}
+
+
+def check(state: State) -> dict:
+    ask = ("You review replies to parents. Reply exactly OK if this one "
+           "is polite, states the 75% rule, offers a records check and "
+           "promises nothing. Otherwise list what to fix.\n\n"
+           + state["draft"])
+    return {"notes": llm.invoke(ask).text.strip()}
+
+
+def route(state: State) -> str:  # decides which edge to follow
+    if state["notes"] == "OK" or state["tries"] >= 3:
+        return "done"
+    return "redo"
+
+
+g = StateGraph(State)
+g.add_node("draft", draft)
+g.add_node("check", check)
+g.add_edge(START, "draft")
+g.add_edge("draft", "check")
+g.add_conditional_edges("check", route, {"redo": "draft", "done": END})
+app = g.compile()
+
+if __name__ == "__main__":
+    final = app.invoke({"draft": "", "notes": "", "tries": 0})
+    print(f"Drafts made: {final['tries']}\nReviewer: {final['notes']}")
+    print("-" * 40 + "\n" + final["draft"])
+Note .text on each reply: it returns the plain text of a model message. (With newer Gemini models, .content can be a list of parts rather than a string.)
+Run it:
+python reply_graph.py
+What you should see (illustrative; model output varies):
+Drafts made: 2
+Reviewer: OK
+----------------------------------------
+Dear Parent,
+Thank you for writing to us about Arun's attendance. The university
+requires 75% attendance to sit end-semester exams, and our records
+currently show 62%. We will recheck his attendance records with each
+subject teacher and write to you within two working days...
+If the reviewer answered “OK” first time you will see Drafts made: 1. If the reviewer kept finding faults you will see Drafts made: 3 and its last notes: that is the cap working.
+### Example 2 — Add a human approval step that can pause and resume
+Now the flow becomes Draft, Check, Human approves, Send, exactly as on the slide. The approval node calls interrupt(). The graph stops, saves its state in the checkpointer under a thread_id, and the outer program asks the human. Typing a correction sends it back to Draft with the human’s notes.
+File: approve_graph.py (same folder; it reuses the nodes from Example 1)
+"""LU15: add a human approval pause, saved by a checkpointer."""
+import sys
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from reply_graph import State, check, draft, route
+
+
+def approve(state: State) -> dict:
+    # Pause here. The value goes out to whoever is running the graph.
+    answer = interrupt({"draft": state["draft"]})
+    if answer.strip().lower() == "yes":
+        return {"notes": "APPROVED"}
+    return {"notes": "HUMAN: " + answer, "tries": 0}  # fresh 3 tries
+
+
+def send(state: State) -> dict:
+    print("SENT (pretend):\n" + state["draft"])  # real app: email API
+    return {}
+
+
+def after_human(state: State) -> str:
+    return "send" if state["notes"] == "APPROVED" else "draft"
+
+
+g = StateGraph(State)
+for name, fn in [("draft", draft), ("check", check),
+                 ("approve", approve), ("send", send)]:
+    g.add_node(name, fn)
+g.add_edge(START, "draft")
+g.add_edge("draft", "check")
+g.add_conditional_edges("check", route, {"redo": "draft", "done": "approve"})
+g.add_conditional_edges("approve", after_human, ["send", "draft"])
+g.add_edge("send", END)
+app = g.compile(checkpointer=InMemorySaver())  # remembers paused runs
+
+thread = {"configurable": {"thread_id": sys.argv[1] if len(sys.argv) > 1
+                           else "parent-email-001"}}
+result = app.invoke({"draft": "", "notes": "", "tries": 0}, thread)
+while "__interrupt__" in result:              # graph is waiting for us
+    print("\nDRAFT FOR APPROVAL:\n" + result["__interrupt__"][0].value["draft"])
+    answer = input("\nType yes to send, or write a correction: ")
+    result = app.invoke(Command(resume=answer), thread)  # carry on
+print("Finished. Notes:", result["notes"])
+Run it:
+python approve_graph.py parent-email-001
+What you should see (illustrative):
+DRAFT FOR APPROVAL:
+Dear Parent, Thank you for writing about Arun's attendance...
+
+Type yes to send, or write a correction: add the office phone number
+
+DRAFT FOR APPROVAL:
+Dear Parent, ... You can also call the campus office on ...
+
+Type yes to send, or write a correction: yes
+SENT (pretend):
+Dear Parent, ...
+Finished. Notes: APPROVED
+Two points to notice. First, result["__interrupt__"] is how the graph tells you it is paused and what it is waiting on. Second, the resume uses the same thread config; that is how LangGraph knows which paused run to continue. With InMemorySaver the pause lives only while the program runs. To survive a crash, swap in a database checkpointer; nothing else in the graph changes.
+### Try this yourself
+Change the cap from 3 to 1 and make the reviewer stricter. Confirm the graph still ends, and print the final notes so a human sees why.
+Add a node classify before draft that labels the email as “attendance”, “fees” or “other”, and a conditional edge that sends “other” straight to END with a note “forward to office”.
+Replace InMemorySaver with the SQLite checkpointer (pip install langgraph-checkpoint-sqlite; see its README for the current import). Start a run, stop the program at the approval prompt with Ctrl+C, run it again with the same thread_id, and show it resumes at approval rather than drafting again. (You will need to skip the first invoke when a saved run exists; app.get_state(thread) tells you.)
+### If something goes wrong
+ValueError about a checkpointer when calling interrupt: you compiled without checkpointer=... or did not pass a thread_id config.
+KeyError: 'tries': the starting dictionary must include every key the nodes read.
+ImportError: cannot import name 'interrupt': very old LangGraph. Run pip install -U langgraph.
+401/403 or “API key not valid”: GEMINI_API_KEY is not set in this terminal. Open a fresh terminal after setting it.

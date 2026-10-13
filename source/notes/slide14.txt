@@ -1,0 +1,20 @@
+# Slide 14 · Stage 2: Retrieval and agents, from first principles
+## What this stage is for
+In Year 1, students learnt to call a model, keep a chat going, get clean structured output with Pydantic and put a small app online with Streamlit. That model, though, only knows what it learnt in training. It knows nothing about your campus rules, your fee schedule or your student records, and it cannot do anything except write text.
+Stage 2 (LU7 to LU12, taught across Years 2 and 3) fixes both gaps. The goal has four parts:
+Ground the model in your own documents. It should answer from your policies and cite them, not guess.
+Give it tools. It should be able to ask your code to look things up or take actions.
+Write the agent loop by hand. Students build the “think, call a tool, look at the result, repeat” cycle in plain Python first.
+Then see what a framework saves. Only after building it by hand do they use LangChain, LangGraph or similar, so they know what the framework is hiding.
+## How the units build on each other
+LU7 Embeddings: turning text into numbers so a computer can search by meaning.
+LU8 RAG: using that search to feed the right passages to the model, with citations, and testing that it works.
+LU9 Tool calling by hand: the model asks, your code acts, one round trip.
+LU10 onwards: wrapping tool calls in a loop (an agent), then frameworks, multi-step workflows and production concerns.
+Each unit reuses the code of the previous one. A student who skips LU7 will not understand why LU8 retrieval fails.
+## What students need from Year 1
+A working setup from Chapter 0: Python 3.11+, the ai-workshop/.venv virtual environment, VS Code, git, and GEMINI_API_KEY set.
+Comfort with client.models.generate_content(...) and reading response.text.
+Basic Python: lists, dictionaries, functions, loops, reading a file.
+Pydantic and Streamlit are helpful but not required for LU7 to LU9.
+The deep theory of how language models and evaluations work is taught on TinkerLLM. These notes stay practical.

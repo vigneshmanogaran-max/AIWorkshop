@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI Workshop Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <button class="btn ghost icon" id="toggleSide" type="button" aria-label="Show or hide the list of units" title="Show or hide units">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="7" y1="3" x2="7" y2="15" stroke="currentColor" stroke-width="1.5"/></svg>
+    </button>
+    <div class="brand"><b>AI Workshop Lab</b><span>Kalvium · UG Computer Science · prototype</span></div>
+    <div class="spacer"></div>
+    <div class="pystatus" id="pyStatus" aria-live="polite"></div>
+    <button class="chip" id="userChip" type="button" hidden title="Your account, campus and saving status"></button>
+    <a class="btn" id="dashLink" href="#" target="_blank" rel="noopener" hidden>Dashboard</a>
+    <button class="chip" id="keyChip" type="button" title="Gemini API key"></button>
+    <button class="btn" id="settingsBtn" type="button">Settings</button>
+  </header>
+  <div class="main">
+    <nav class="side" id="side" aria-label="Units"></nav>
+    <div class="gutter v" id="gutterSide" role="separator" aria-orientation="vertical" aria-label="Resize units list" tabindex="0"></div>
+    <div class="unit">
+      <article class="lesson" id="lesson"></article>
+      <div class="gutter v" id="gutterLesson" role="separator" aria-orientation="vertical" aria-label="Resize lesson" tabindex="0"></div>
+      <section class="bench" id="bench" aria-label="Workbench">
+        <div class="bench-bar">
+          <button class="btn ghost" id="toggleLesson" type="button" aria-pressed="true">Hide lesson</button>
+          <span class="filetab" id="fileName">exercise.py</span>
+          <span class="spacer"></span>
+          <button class="btn ghost" id="resetBtn" type="button">Reset code</button>
+          <button class="btn" id="stopBtn" type="button" disabled>Stop</button>
+          <button class="btn" id="runBtn" type="button" disabled title="Ctrl/Cmd + Enter">▶ Run</button>
+          <button class="btn primary" id="checkBtn" type="button" disabled>Check</button>
+        </div>
+        <div class="bench-body">
+        <div class="editor" id="editor"></div>
+        <div class="gutter h" id="gutterEditor" role="separator" aria-orientation="horizontal" aria-label="Resize editor and output" tabindex="0"></div>
+        <div class="lower">
+        <div class="panel-tabs" id="panelTabs" role="tablist"></div>
+        <div class="panels" id="panels">
+          <div class="panel" data-panel="out"><pre class="console" id="out"></pre></div>
+          <div class="panel" data-panel="checks" id="checksPanel" hidden><p class="empty">Press <b>Check</b> to run the hidden tests for this exercise. Each one tells you what it looked for.</p></div>
+          <div class="panel" data-panel="insp" id="inspPanel" hidden></div>
+          <div class="panel" data-panel="ask" hidden>
+            <p class="small">A small host app with Gemini inside, connected to your running server, like Claude Desktop. Every message between host and server appears in the Protocol tab.</p>
+            <div class="chat" id="chat"></div>
+            <div class="askrow"><input id="askInput" placeholder="Ask something your tools can answer" aria-label="Question for the host"><button class="btn primary" id="askBtn" type="button">Ask</button></div>
+            <div class="suggest" id="suggest">
+              <button type="button">How many mentor vacancies are open at LPU, and who joins SRM AP this week?</button>
+              <button type="button">How many vacancies are open at Vellore?</button>
+              <button type="button">Which campuses have no vacancies?</button>
+            </div>
+          </div>
+          <div class="panel" data-panel="app" id="appPanel" hidden><p class="empty">Press <b>Run</b> to start your app. It reruns top to bottom every time you interact with it, just like Streamlit.</p></div>
+          <div class="panel" data-panel="proto" hidden>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px"><span class="small">JSON-RPC messages between host and server. Click one to see it in full.</span><button class="btn ghost" id="clearProto" type="button">Clear</button></div>
+            <p class="empty" id="protoEmpty">Nothing yet. Use the Inspector or Ask tab.</p>
+            <div id="protoList"></div>
+          </div>
+        </div>
+        </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<dialog id="settings" aria-labelledby="setTitle">
+  <div class="dlg">
+    <h2 id="setTitle">Settings</h2>
+    <div class="field" id="accountField" hidden>
+      <label for="setCampus">Your campus</label>
+      <select id="setCampus"><option value="">Pick your campus</option></select>
+      <div class="help" id="accountHelp"></div>
+      <div id="campusMsg" class="small" aria-live="polite"></div>
+    </div>
+    <p class="small">Your key goes from this browser straight to Google. It never appears in your code, and it is never sent to Kalvium.</p>
+    <div class="field">
+      <label for="setKey">Gemini API key</label>
+      <input type="password" id="setKey" autocomplete="off" spellcheck="false" placeholder="Paste the key from Google AI Studio">
+      <div class="help">Free from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Use your own key: the free tier has per-minute limits.</div>
+      <div class="check-row" style="margin-top:8px"><input type="checkbox" id="setRemember"><label for="setRemember" style="font-weight:400;margin:0">Remember it on this computer</label></div>
+      <div style="margin-top:8px"><button class="btn" id="testKeyBtn" type="button">Test key</button></div>
+      <div id="keyTest" aria-live="polite"></div>
+    </div>
+    <div class="field">
+      <label for="setModel">Model for the helper and the host</label>
+      <select id="setModel"><option value="gemini-3.8-flash">gemini-3.8-flash</option></select>
+      <div class="help">Exercises name their model in the code (<code>MODEL = …</code>), as real projects do.</div>
+    </div>
+    <div class="field">
+      <label for="setBackup">Backup model when Gemini is busy</label>
+      <select id="setBackup"><option value="gemini-3.5-flash">gemini-3.5-flash</option></select>
+      <div class="help">If a live call gets "busy" (503) twice, the lab tries this model once and says so in the output.</div>
+    </div>
+    <div class="field" id="mentorField">
+      <div class="check-row"><input type="checkbox" id="setMentor"><label for="setMentor" style="font-weight:400;margin:0">Mentor mode: show reference solutions</label></div>
+      <div class="help" id="mentorHelp">For trying the exercises as an evaluator.</div>
+    </div>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" id="clearProgress" type="button" style="margin-right:auto">Clear my progress</button>
+    <button class="btn" id="cancelSettings" type="button">Cancel</button>
+    <button class="btn primary" id="saveSettings" type="button">Save</button>
+  </div>
+</dialog>
+
+<dialog id="copyDlg" aria-labelledby="copyTitle">
+  <div class="dlg">
+    <h2 id="copyTitle">Copy</h2>
+    <p class="small" id="copyHint">The text is selected. Press <b>Ctrl+C</b> (or <b>Cmd+C</b> on a Mac) to copy it.</p>
+    <textarea id="copyText" readonly spellcheck="false" style="width:100%;min-height:200px;font:12.5px/1.45 var(--f-mono)"></textarea>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" onclick="this.closest('dialog').close()">Close</button></div>
+</dialog>
+
+<script type="application/json" id="code-data">/*__CODE__*/</script>
+<script type="application/json" id="py-files">/*__PYFILES__*/</script>
+<script type="text/plain" id="worker-src">/*__WORKER__*/</script>
+<script>
+/*__CONTENT__*/
+</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>

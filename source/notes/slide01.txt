@@ -1,0 +1,9 @@
+# Slide 01 · AI skills for the workplace (cover)
+This guide is the reading companion to the 32-slide deck “AI skills for the workplace”, an 18-unit AI workshop for Kalvium CS students spread across all four years. The deck is built to be presented; it is deliberately sparse. This guide fills in what a trainer would say aloud, and adds what a learner needs to do the work alone.
+It serves three readers at once. A trainer can use it to prepare a session. A reviewer can use it to judge whether a session landed. And anyone who wants to build can use it to produce working code, step by step.
+How to use it alongside the deck:
+Read the Explanation first. Each concept slide has a one-page explanation in plain language, with an analogy, key terms and common misconceptions.
+Run the worked examples. Every example is a complete Python file. Copy it into the folder named in “Setup”, run the exact command shown, and compare your output to the illustrative sample.
+Do “Try this yourself”. Three exercises per slide, in rising difficulty. The first usually changes one line; the third asks you to build something small of your own.
+Use the evaluation bullets. “What to look for when evaluating” lists signs that a student or trainer genuinely understands the concept, rather than reciting it.
+Model output varies from run to run, so every sample output in this guide is illustrative, not a promise. Do Chapter 0 before anything else.

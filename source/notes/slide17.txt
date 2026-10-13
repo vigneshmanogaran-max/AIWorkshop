@@ -1,0 +1,160 @@
+# Slide 17 · Where RAG goes wrong, and the fixes
+## Explanation
+In one sentence: most bad RAG answers come from a small set of fixable causes, and the only reliable way to know a fix worked is to re-run a fixed set of test questions before and after.
+An everyday analogy. Think of a mentor who keeps a log of ten tricky student questions and the correct answers. Every time the handbook or the onboarding changes, a new mentor is quizzed on the same ten. If the score drops, something broke. That is a regression test: checking that a change has not made things worse.
+The four common failures.
+Symptom
+Likely cause
+Fix
+Misses an obvious fact
+Chunk cut mid-thought
+Overlapping, section-aware chunks
+Confident but wrong
+Wrong passages found
+Better embeddings; keyword + vector
+Ignores the documents
+Prompt does not insist
+“Answer only from the context below”
+Slow or costly
+Too much text sent
+Fewer, better chunks; re-rank first
+How to diagnose, step by step.
+Look at what was retrieved, not only at the answer. If the right passage is not in the top 3, no prompt will save you: it is a retrieval problem (rows 1 and 2).
+If the right passage was retrieved but the answer is wrong or ignores it, it is a generation problem (row 3): tighten the prompt.
+If answers are right but slow or expensive, you are sending too much (row 4).
+What the fixes mean.
+Section-aware chunking: cut at headings and paragraph breaks, not every N characters, and overlap neighbours so a rule and its exception stay together.
+Hybrid search (keyword + vector): combine meaning search with exact-word search. Course codes, amounts like “Rs 500” and names are found reliably by keywords.
+Re-ranking: retrieve, say, 20 candidates cheaply, then use a second, more careful model to pick the best 3 to send.
+Why it matters at work. Without tests, every change is a guess. Someone “improves” the chunk size, three answers get better, two quietly get worse, and nobody notices until a student is told the wrong fee deadline. A ten-question test file turns arguments (“I think it’s better”) into a number (“7 out of 10 before, 9 out of 10 after”).
+Common misconceptions.
+“Switch to a bigger model.” If retrieval found the wrong passage, a bigger model just writes a more fluent wrong answer.
+“More chunks is safer.” More text means more cost, slower replies and more distractions.
+“Ten questions is not a real evaluation.” It is not a complete one (proper evaluation methods are taught on TinkerLLM), but ten known questions catch most breakages, and it is far better than none.
+“A failing test means the bot is wrong.” Sometimes the test is too strict, for example expecting “three” when the model wrote “3”. Fix the test, not the bot.
+Key terms.
+Regression test: re-running fixed checks after a change to catch anything that got worse.
+Retrieval hit rate: how often the correct passage appears in the top k.
+Hybrid search: combining keyword and vector search results.
+Re-ranking: a second, more careful sort of retrieved candidates.
+### What to look for when evaluating
+Does the student have a saved question file with expected answers, including at least one question that should get “I don’t know”?
+Do they print retrieved source ids, so they can tell retrieval failures from generation failures?
+Do they change one thing at a time and compare scores?
+Can they map a bad answer to a row of the table above?
+## Worked examples
+### Setup
+Work in the same folder as Slide 16, ai-workshop/lu08-rag/, with ingest.py, ask.py, docs/ and a filled chroma_store. No new packages.
+### Example 1 — A tiny regression test
+First, the question file questions.json. Each entry has the question, words that must appear in a correct answer, and which document should be retrieved (null means the answer should be “I don’t know”).
+[
+  {"q": "What is the minimum attendance required?",
+   "expect": ["75"], "source": "attendance_policy"},
+  {"q": "How many late marks make one absence?",
+   "expect": ["three"], "source": "attendance_policy"},
+  {"q": "By when must I hand in a medical certificate?",
+   "expect": ["five working days"], "source": "attendance_policy"},
+  {"q": "How much is the late fee?",
+   "expect": ["500"], "source": "fee_policy"},
+  {"q": "What happens if I don't pay for a month?",
+   "expect": ["portal"], "source": "fee_policy"},
+  {"q": "Can I get a refund after three weeks?",
+   "expect": ["fifteen days"], "source": "fee_policy"},
+  {"q": "What time does the library close?",
+   "expect": ["i don't know"], "source": null}
+]
+Then eval_rag.py, which reuses ask() unchanged:
+# eval_rag.py - re-run the same questions after every change
+import json
+from ask import ask  # reuse the LU8 pipeline exactly as it is
+
+tests = json.load(open("questions.json"))
+passed = 0
+for t in tests:
+    answer, sources = ask(t["q"])
+    text = answer.lower().replace("’", "'")  # curly to plain quote
+    # Pass only if every expected phrase appears in the answer...
+    ok = all(word in text for word in t["expect"])
+    # ...and, when a source is expected, it was actually retrieved
+    if t["source"]:
+        ok = ok and any(s.startswith(t["source"]) for s in sources)
+    passed += ok
+    print("PASS" if ok else "FAIL", "|", t["q"])
+    print("      retrieved:", ", ".join(sources))
+    if not ok:
+        print("      answer:", answer.strip()[:120])
+
+print(f"\nScore: {passed}/{len(tests)}")
+Python counts True as 1, so passed += ok adds one for each pass. The .replace turns a curly apostrophe into a plain one so “I don’t know” still matches.
+Run it:
+python eval_rag.py
+What you should see (illustrative):
+PASS | What is the minimum attendance required?
+      retrieved: attendance_policy-0, attendance_policy-3, ...
+FAIL | How many late marks make one absence?
+      retrieved: attendance_policy-1, attendance_policy-0, ...
+      answer: 3 late marks count as one absence [1].
+...
+Score: 6/7
+Here the FAIL is the test’s fault: the answer is right but says “3”. You would change the expectation, then re-run. Save the score each time you change something.
+### Example 2 — Use the score to choose a chunking method
+compare_chunking.py builds two throwaway collections from the same documents, one cut every 80 characters with no overlap, one using our paragraph-plus-overlap make_chunks, and counts how often the expected words appear in the top 3 retrieved chunks. No chat model is called, so it is cheap.
+# compare_chunking.py - which way of cutting documents retrieves better?
+import json
+from pathlib import Path
+import chromadb
+from google import genai
+from google.genai import types
+from ingest import make_chunks  # paragraph + overlap, from Example 1
+
+client = genai.Client()
+MODEL = "gemini-embedding-001"
+db = chromadb.EphemeralClient()  # throwaway, in memory
+tests = [t for t in json.load(open("questions.json")) if t["source"]]
+
+
+def embed(texts, task):
+    r = client.models.embed_content(
+        model=MODEL, contents=texts,
+        config=types.EmbedContentConfig(task_type=task))
+    return [e.values for e in r.embeddings]
+
+
+def small_chunks(text):
+    # Naive: cut every 80 characters, no overlap, ignores sentences
+    return [text[i:i + 80] for i in range(0, len(text), 80)]
+
+
+def hit_rate(name, chunker):
+    chunks = [c for p in sorted(Path("docs").glob("*.txt"))
+              for c in chunker(p.read_text())]
+    col = db.create_collection(name, metadata={"hnsw:space": "cosine"})
+    col.add(ids=[str(i) for i in range(len(chunks))], documents=chunks,
+            embeddings=embed(chunks, "RETRIEVAL_DOCUMENT"))
+    hits = 0
+    for t in tests:
+        res = col.query(query_embeddings=embed([t["q"]], "RETRIEVAL_QUERY"),
+                        n_results=3)
+        found = " ".join(res["documents"][0]).lower()
+        hits += all(w in found for w in t["expect"])  # answer retrieved?
+    print(f"{name:>16}: {hits}/{len(tests)} questions had the answer "
+          f"in the top 3 ({len(chunks)} chunks)")
+
+
+hit_rate("small-no-overlap", small_chunks)
+hit_rate("para-overlap", make_chunks)
+Run it:
+python compare_chunking.py
+What you should see (illustrative):
+small-no-overlap: 3/6 questions had the answer in the top 3 (17 chunks)
+    para-overlap: 6/6 questions had the answer in the top 3 (8 chunks)
+How to read it. The 80-character cuts split phrases like “five working days” across two chunks, so the answer is never whole in what was retrieved. Paragraph chunks with overlap keep each rule intact. The decision rule is simple: keep the change only if the score goes up and nothing that passed before now fails. On ten questions, a difference of one is noise; look for clear gaps.
+### Try this yourself
+Add three more questions to questions.json, including one tricky one (“Does medical leave count against my 75 percent?”). Re-run eval_rag.py.
+Remove “Answer ONLY from the numbered sources” from the prompt in ask.py and re-run. Does the library question still get “I don’t know”? Put it back.
+Add a simple keyword boost: in retrieve, ask Chroma for 6 results, then move to the front any chunk that contains a number or code also present in the question, and keep the top 3. Compare scores before and after.
+### If something goes wrong
+ModuleNotFoundError: No module named 'ask': run the script from the lu08-rag folder, where ask.py lives.
+ingest.py runs when you import it: make sure its last two lines are the if __name__ == "__main__": guard.
+Chroma error that a collection already exists in compare_chunking.py: each name can be created once per run; give new methods new names.
+Scores jump around between runs: the chat model’s wording varies. Judge retrieval with compare_chunking.py (stable) and wording with eval_rag.py.

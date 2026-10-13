@@ -1,0 +1,173 @@
+# Slide 12 · A prompt is a specification
+## Explanation
+A good prompt is a written specification: it tells the model who to be, what to do, with what information, within what limits, by what example, and in what shape to answer. Treating it as a spec, rather than a casual question, is what makes the output usable by code.
+An everyday analogy: briefing a new audit assistant. “Have a look at these accounts” gets you something. “You are the audit senior. Check these vouchers against the ledger for March. Here is the ledger and the voucher file. Don’t sign off anything above five lakh. Here is a working paper I did last year. Give me a table with voucher number, amount, issue” gets you something you can file. Same assistant, better brief.
+The six parts, from the slide:
+Part
+Purpose
+Example
+Role
+Sets expertise and tone
+“You are a placement mentor.”
+Task
+The one job to do
+“Score this résumé for a data role.”
+Context
+The facts to work from
+The résumé and the job description
+Constraints
+Limits and rules
+“Under 100 words. Don’t invent skills.”
+Examples
+One model answer
+One résumé already scored
+Output format
+The exact shape
+JSON with name, skills, score
+How it works in code, step by step:
+The stable parts (role, task, constraints, example) go in a system instruction: a separate setting that frames every request. In the Gemini SDK this is system_instruction inside the request’s config.
+The changing part (context: this résumé, this job) goes in the message itself.
+The output format is best enforced by the API, not just requested in words. Gemini’s structured output takes a schema (a description of the exact fields and types) and constrains the reply to valid JSON in that shape.
+Your code receives the JSON, already converted into a Python object, and checks it before use.
+The slide’s target output is: {"name":"Priya S","skills":["Python","SQL"],"score":7}. That line can go straight into a spreadsheet or database. A paragraph saying “Priya seems fairly strong, maybe a 7” cannot.
+Why it matters at work: a prompt inside a product runs thousands of times. A vague prompt gives inconsistent results that someone must clean by hand. A specification gives consistent, checkable results. And because prompts change behaviour as much as code does, teams keep them in files under version control, test them, and review changes to them. That is the “prompt library” the slide’s check asks for.
+Common misconceptions:
+“Prompting is a bag of magic phrases.” It is clear writing: the same skills as a good job description.
+“Asking for JSON in words is enough.” Often it works, but sometimes the model wraps it in extra text. Use the schema setting.
+“Structured output means the content is correct.” It guarantees the shape, not the truth. A score of 7 can still be a bad judgement. You still evaluate quality (taught in depth on TinkerLLM).
+“One example is cheating.” A worked example (called few-shot prompting when there are several) is one of the most reliable ways to show the standard you want.
+Key terms:
+System instruction: standing instructions sent with every request, separate from the user’s message.
+Structured output: an API feature that forces the reply into a given schema.
+Schema: a description of the fields, their types and limits, such as “score is a whole number 1 to 10”.
+JSON: a plain-text format for data with keys and values, readable by almost every language.
+Pydantic: a Python library for describing data shapes as classes and checking data against them.
+### What to look for when evaluating
+Each prompt shows all six parts, and students can point to each one.
+Output that code will use is requested through a schema, not only through words.
+Prompts live in files (for example prompts/resume_scorer_v1.txt), are committed to git, and a change creates a new version.
+Students test a prompt on several inputs, including a weak and an odd one, before trusting it.
+The constraint “don’t invent” is checked: does the output list a skill that is not in the résumé?
+## Worked examples
+### Setup
+Folder: ai-workshop/lu05-prompts/, with a prompts/ sub-folder. The model is gemini-3.8-flash, current when written; model names change, so update the MODEL line if needed.
+cd ai-workshop
+mkdir -p lu05-prompts/prompts && cd lu05-prompts
+pip install google-genai pydantic
+Create the prompt file prompts/resume_scorer_v1.txt. This is the start of a prompt library: one file per prompt, a version number in the name, kept in git.
+You are a placement mentor at an Indian engineering college.
+Score a student's résumé for the job described below.
+Use only the résumé: never invent skills the student did not list.
+Give a whole-number score from 1 (poor fit) to 10 (excellent fit).
+Keep any comment under 100 words.
+
+Example of a well-scored answer:
+Résumé: "Priya S. B.Tech CSE. Python (2 projects), SQL, Excel."
+Answer: {"name": "Priya S", "skills": ["Python", "SQL", "Excel"],
+         "score": 7, "comment": "Strong basics; no statistics yet."}
+Lines 1 to 5 are role, task and constraints; the last lines are the example. When you improve it, save resume_scorer_v2.txt and keep v1, so you can compare results.
+### Example 1 — A six-part prompt with a system instruction
+File: score_resume.py.
+"""Score one résumé with a prompt built from the six parts."""
+from pathlib import Path
+
+from google import genai
+from google.genai import types
+
+MODEL = "gemini-3.8-flash"
+client = genai.Client()  # reads GEMINI_API_KEY from the environment
+
+# Role, task, constraints and example live in a versioned prompt file.
+system_prompt = Path("prompts/resume_scorer_v1.txt").read_text("utf-8")
+
+# Context changes on every call, so it goes in the message itself.
+job = "Junior data analyst. Needs SQL, Python (pandas), basic statistics."
+resume = """Arjun K. B.Tech IT, 2026. Skills: Python, pandas, SQL,
+Power BI. Project: analysed hostel mess feedback for 1,200 students."""
+
+user_message = f"""JOB DESCRIPTION:
+{job}
+
+RÉSUMÉ:
+{resume}
+
+OUTPUT FORMAT: reply with JSON only, using the keys
+name, skills, score, comment."""
+
+reply = client.models.generate_content(
+    model=MODEL,
+    contents=user_message,
+    config=types.GenerateContentConfig(
+        system_instruction=system_prompt,
+        temperature=0.2,  # lower = more consistent scoring
+    ),
+)
+print(reply.text)
+Run it:
+python score_resume.py
+What you should see (illustrative; wording and score vary):
+{"name": "Arjun K", "skills": ["Python", "pandas", "SQL", "Power BI"],
+ "score": 8, "comment": "Good tool fit and a real data project.
+ No evidence of statistics; ask about it in interview."}
+Sometimes the reply arrives wrapped in a markdown code fence or with a sentence before it. That is the weakness of asking for a format only in words, and the reason for Example 2.
+### Example 2 — Structured output for a batch of résumés
+Here the output format moves out of the prompt and into a Pydantic class. Passing it as response_schema, with response_mime_type="application/json", makes Gemini return JSON in exactly that shape, and the SDK converts it into a Python object at reply.parsed. If the reply cannot be read into the class, reply.parsed is None. File: score_batch.py.
+"""Score several résumés; the SDK checks and parses the JSON for us."""
+from pathlib import Path
+
+from google import genai
+from google.genai import types
+from pydantic import BaseModel, Field
+
+MODEL = "gemini-3.8-flash"
+client = genai.Client()
+system_prompt = Path("prompts/resume_scorer_v1.txt").read_text("utf-8")
+job = "Junior data analyst. Needs SQL, Python (pandas), basic statistics."
+
+
+class ResumeScore(BaseModel):
+    """The exact shape we want back: this is the output contract."""
+    name: str
+    skills: list[str]
+    score: int = Field(ge=1, le=10)  # Pydantic rejects 0 or 11
+    comment: str
+
+
+resumes = [
+    "Arjun K. B.Tech IT. Python, pandas, SQL, Power BI. Mess-data project.",
+    "Meena V. B.Sc Maths. Statistics, R, Excel. No coding projects.",
+    "Rahul P. B.Tech Mech. AutoCAD, SolidWorks. Basic C.",
+]
+config = types.GenerateContentConfig(
+    system_instruction=system_prompt,
+    response_mime_type="application/json",  # JSON only, no prose
+    response_schema=ResumeScore,            # ...in exactly this shape
+    temperature=0.2,
+)
+
+print(f"{'Name':<10}{'Score':>6}  Skills")
+for resume in resumes:
+    reply = client.models.generate_content(
+        model=MODEL, contents=f"JOB: {job}\nRÉSUMÉ: {resume}", config=config)
+    result = reply.parsed  # a ResumeScore object, or None if it failed
+    if result is None:
+        print("Could not parse a reply; raw text was:", reply.text)
+        continue
+    print(f"{result.name:<10}{result.score:>6}  {', '.join(result.skills)}")
+Run it:
+python score_batch.py
+What you should see (illustrative; scores vary from run to run):
+Name       Score  Skills
+Arjun K        8  Python, pandas, SQL, Power BI
+Meena V        6  Statistics, R, Excel
+Rahul P        2  AutoCAD, SolidWorks, C
+Two things to notice. The table is built by Python from typed fields, so it never breaks on stray text. And the schema now does the “output format” job, which is why this message leaves out the format paragraph that Example 1 needed. Check the “don’t invent skills” rule by eye: every listed skill should appear in its résumé.
+### Try this yourself
+Remove the example from the prompt file (save as v2) and run the batch three times with each version. Do scores spread or jump more without the example?
+Add a field missing_skills: list[str] to ResumeScore and update the prompt to explain it. Print it as a fourth column.
+Write a small checker that flags any skill in result.skills that does not appear (case-insensitively) in the résumé text. Run it over ten made-up résumés and count how often the model breaks the “don’t invent” constraint.
+### If something goes wrong
+FileNotFoundError: prompts/resume_scorer_v1.txt: run the script from inside lu05-prompts/, not from ai-workshop/.
+reply.parsed is None: print reply.text. Common causes are a reply cut short (raise max_output_tokens in the config) or a score outside 1 to 10.
+ModuleNotFoundError: pydantic: run pip install pydantic with the venv active.
+Error about schema fields: keep the Pydantic class simple (strings, numbers, lists); very complex nested types may not be supported by the schema feature. 

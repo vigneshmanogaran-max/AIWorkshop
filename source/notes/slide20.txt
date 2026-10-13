@@ -1,0 +1,157 @@
+# Slide 20 · Three kinds of remembering
+## Explanation
+Memory in an AI app means the information your code chooses to send to the model on each call, because the model itself remembers nothing between calls. There are three different kinds, and they live in different places.
+Analogy: desk, filing cabinet, to-do list. A campus manager has papers on the desk for today’s meeting (short-term), a filing cabinet with each mentor’s records (long-term), and a to-do list showing which tasks are half-done (state). Nobody confuses the three. AI apps should not either.
+1. Short-term memory (the desk). The conversation so far. Every time you call the model, your code resends the recent messages. That is the only reason a chatbot “remembers” what you said a minute ago. The problem: the context window (the maximum amount of text a model can read in one call) is finite, and every resent word costs money and time. So long chats are summarised: older turns are replaced by a short summary, written by the model itself, and only the latest turns are kept word for word.
+2. Long-term memory (the filing cabinet). Facts that should survive after the chat ends, such as “S101 wants a backend role” or “prefers Tamil explanations”. They are saved to a file or database and fetched when relevant, usually at the start of a new conversation, by putting them into the system instruction. With many facts you would fetch only the relevant ones, using the embedding search you learnt for RAG.
+3. State (the to-do list). Where a task stands: “step 3 of 5”, “waiting for approval”, “reminder sent to S101”. State is kept by your code, not by the model, and saved to disk so the task can resume after a crash or a restart. You never want the model to guess whether a payment was already made.
+How it works, step by step.
+At start-up, load long-term facts and saved state from disk.
+Build the system instruction from those facts.
+On each turn, send the summary plus recent messages (short-term).
+When the history grows too long, ask the model to summarise the oldest part.
+When the model learns a lasting fact, save it (often through a “remember” tool).
+After each real step of a task, update and save the state.
+Why it matters at work. Users expect an assistant to remember them across sessions, and businesses need tasks to survive failures. Getting memory wrong leads to chatbots that forget, cost too much, or repeat an action twice.
+Common misconceptions.
+“The model learns from our chats.” It does not. Nothing changes inside the model; your code supplies memory each time.
+“Just send the whole history forever.” It gets slow, expensive, and eventually will not fit.
+“The model can track progress.” It can describe progress, but the reliable record must be in code.
+Key terms.
+Context window: the most text a model can take in one call.
+System instruction: standing instructions sent with every call, a good place for long-term facts.
+Summarisation: compressing old turns into a short paragraph.
+Persistence: saving data to disk so it survives a restart.
+### What to look for when evaluating
+Students can name all three kinds and say where each one is stored.
+Their chat app has a clear rule for when to summarise, and they can show it happening.
+Long-term facts are saved per user, not in one shared pile.
+Task state lives in a file or database the code controls, and the app can resume from it.
+## Worked examples
+### Setup
+Folder: ai-workshop/lu11-memory/
+Install: pip install google-genai (already done). json and pathlib come with Python.
+Model: gemini-3.8-flash as in LU10.
+### Example 1 — A chat that summarises itself
+Save as chat_memory.py. It keeps the last few messages word for word and compresses anything older.
+"""LU11 example 1: short-term memory with automatic summarising."""
+from google import genai
+from google.genai import types
+
+client = genai.Client()
+MODEL = "gemini-3.8-flash"
+MAX_TURNS = 6   # keep at most this many recent messages word-for-word
+summary = ""    # compressed version of everything older
+history = []    # recent messages (the "desk")
+
+
+def shrink_history():
+    global summary, history
+    old, history = history[:-4], history[-4:]  # keep last 4 as-is
+    text = "\n".join(f"{c.role}: {c.parts[0].text}" for c in old)
+    reply = client.models.generate_content(
+        model=MODEL,
+        contents=f"Earlier summary:\n{summary}\n\nNew lines:\n{text}\n\n"
+                 "Rewrite as one short summary. Keep names, numbers, "
+                 "decisions.")
+    summary = reply.text
+    print(f"  [memory] summarised {len(old)} old messages")
+
+
+while True:
+    user = input("You: ")
+    if user.strip().lower() in {"quit", "exit"}:
+        break
+    history.append(types.Content(role="user", parts=[types.Part(text=user)]))
+    config = types.GenerateContentConfig(
+        system_instruction=f"You are a placement mentor. Summary of the "
+                           f"conversation so far: {summary or 'none'}")
+    reply = client.models.generate_content(
+        model=MODEL, contents=history, config=config)  # resend it all
+    print("Bot:", reply.text)
+    history.append(types.Content(role="model",
+                                 parts=[types.Part(text=reply.text)]))
+    if len(history) > MAX_TURNS:
+        shrink_history()
+Run it
+python chat_memory.py
+What you should see (illustrative)
+You: I'm Asha, final year, I want a backend role.
+Bot: Great goal, Asha. Which languages are you strongest in?
+You: Java and some Python.
+Bot: ...
+You: My mock interview is on Friday.
+Bot: ...
+You: What's a good first DSA topic?
+Bot: ...
+  [memory] summarised 4 old messages
+You: Remind me, what role did I say I wanted?
+Bot: You said you want a backend role, Asha.
+The last answer works even though the first message was removed from history: it survived inside summary.
+### Example 2 — Long-term facts and resumable task state
+Save as long_term.py. It adds a remember tool that writes to memory.json, loads those facts into the system instruction next time, and keeps a small state file for a three-step task.
+"""LU11 example 2: long-term memory (JSON file) plus saved task state."""
+import json
+from pathlib import Path
+from google import genai
+from google.genai import types
+
+client = genai.Client()
+MODEL = "gemini-3.8-flash"
+MEMORY = Path("memory.json")  # the "filing cabinet"
+STATE = Path("state.json")    # the "to-do list"
+USER = "S101"
+
+
+def load(path):
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def remember(fact: str) -> dict:
+    """Save one lasting fact about the current student."""
+    mem = load(MEMORY)
+    mem.setdefault(USER, []).append(fact)
+    MEMORY.write_text(json.dumps(mem, indent=2))
+    print(f"  [memory] saved: {fact}")
+    return {"saved": fact}
+
+
+# Task state: which step of a 3-step plan are we on? Code keeps it.
+state = load(STATE) or {"task": "mock-interview prep", "step": 1}
+print(f"Resuming '{state['task']}' at step {state['step']} of 3")
+
+facts = load(MEMORY).get(USER, [])
+config = types.GenerateContentConfig(
+    tools=[remember],  # SDK builds the declaration and runs it for us
+    system_instruction="You are a placement mentor. Known facts about "
+                       f"this student: {facts or 'none yet'}. Call "
+                       "remember() for any lasting goal or preference.")
+chat = client.chats.create(model=MODEL, config=config)
+print("Bot:", chat.send_message(input("You: ")).text)
+
+state["step"] = min(state["step"] + 1, 3)   # move the task forward
+STATE.write_text(json.dumps(state))
+print(f"  [state] saved: step {state['step']} of 3")
+Note one contrast with LU10: here we pass the Python function itself, so the SDK’s automatic function calling runs remember for us. That is fine for a harmless tool; LU10 turned it off so we could see and control every step. client.chats keeps short-term history for us inside one run.
+Run it (twice, to see memory and state survive)
+python long_term.py
+python long_term.py
+What you should see (illustrative)
+Resuming 'mock-interview prep' at step 1 of 3
+You: Please note that I want to work in Bengaluru after graduation.
+  [memory] saved: Wants to work in Bengaluru after graduation
+Bot: Noted. Bengaluru has many backend roles...
+  [state] saved: step 2 of 3
+
+Resuming 'mock-interview prep' at step 2 of 3
+You: Where did I say I want to work?
+Bot: You mentioned Bengaluru.
+  [state] saved: step 3 of 3
+### Try this yourself
+Change MAX_TURNS to 4 and print summary after each shrink. Is anything important lost?
+Change USER to "S102" and confirm Asha’s facts do not leak into Ravi’s chat.
+Replace memory.json with a sqlite3 table (user_id, fact, saved_at) and load only the five most recent facts.
+### If something goes wrong
+json.decoder.JSONDecodeError: a memory file got half-written or hand-edited. Delete memory.json or state.json and run again.
+The model never calls remember: make the instruction explicit (“call remember() whenever…”) or say “please note that…” in your message.
+Facts appear but the answer ignores them: print the system_instruction to check what was actually sent.

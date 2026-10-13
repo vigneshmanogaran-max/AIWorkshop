@@ -1,0 +1,162 @@
+# Slide 21 · Then the framework: same agent, less code
+## Explanation
+LangChain is a popular open-source Python library that packages the common pieces of AI apps (model connections, tool handling, the agent loop, document loaders) so you write less code. LU12 takes the agent you hand-built in LU10 and rebuilds it with LangChain, so you can feel exactly what changes.
+Analogy. Cooking dal from scratch versus using a pressure cooker. The cooker saves time and effort, and most of the time it is the right choice. But the person who has made dal on an open flame knows what to do when the whistle does not blow. Students build by hand first (LU10), then use the framework (LU12), for the same reason.
+What changes, by the slide’s table.
+Task
+By hand (LU10)
+LangChain (LU12)
+Describing tools
+Write the JSON yourself
+Generated from Python functions
+Switching models
+Rewrite API calls
+Change one line
+Loading documents
+Write your own readers
+Hundreds ready-made
+Seeing what happens
+Everything visible
+Hidden unless tracing on
+When it breaks
+You know where
+Dig into the framework
+How it works, step by step.
+Mark each Python function with @tool. LangChain reads its name, type hints and docstring and builds the tool description that you typed by hand in LU10.
+Create a chat model object. Either a provider-specific class (ChatGoogleGenerativeAI) or the generic init_chat_model("provider:model-name").
+Call create_agent(model, tools=[...]). This builds the same loop as LU10: call model, run requested tools, append results, repeat until a plain answer.
+Call agent.invoke({"messages": [...]}) with the goal. The result contains the full message list; the last message is the answer.
+Use recursion_limit as the step limit, and agent.stream(...) to watch each step.
+Under the hood, the current LangChain (version 1.x) builds agents on LangGraph, its sister library for step-by-step workflows. You meet LangGraph directly later.
+Why it matters at work. Many companies use LangChain or something similar, so job-ready students must be able to read and write it. Switching between providers (Gemini, OpenAI, Anthropic) for cost or quality is a real business decision, and a framework makes it cheap.
+Common misconceptions.
+“LangChain is a model.” It is not. It is glue code around models you still pay for.
+“The framework makes the agent smarter.” Same model, same tools, same loop. Only less code.
+“Hidden means safe.” Defaults you cannot see (retries, prompts, step limits) can surprise you. Turn tracing on while learning.
+Key terms.
+Framework: a library that gives you a ready-made structure you fill in.
+@tool decorator: a marker above a function that turns it into a tool the agent can use.
+Provider: the company serving the model (Google, OpenAI, Anthropic).
+Tracing: recording every model call and tool call so you can inspect them.
+Abstraction: hiding detail behind a simpler interface.
+### What to look for when evaluating
+Students port their own LU10 agent, not a copied tutorial, and get the same answer.
+Each student writes a short note on what LangChain did for them and what it hid.
+They can point to where the step limit and the tool descriptions now live.
+They can switch model with one line and explain what else (package, API key) that requires.
+## Worked examples
+### Setup
+Folder: ai-workshop/lu12-langchain/
+Install: pip install langchain langchain-google-genai
+Verified against langchain 1.4 and langchain-google-genai 4.4 (October 2026). LangChain changes often; if an import fails, check the version with pip show langchain.
+langchain-google-genai reads GOOGLE_API_KEY first and falls back to GEMINI_API_KEY, so the Chapter 0 key works unchanged.
+### Example 1 — The LU10 agent, ported
+Save as lc_agent.py. Compare it line by line with campus_tools.py and agent_loop.py.
+"""LU12: the LU10 fees/attendance agent, ported to LangChain."""
+from langchain.agents import create_agent
+from langchain.tools import tool
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+STUDENTS = {
+    "S101": {"name": "Asha", "attendance": 68, "fees_due": 12000},
+    "S102": {"name": "Ravi", "attendance": 82, "fees_due": 0},
+    "S103": {"name": "Meena", "attendance": 71, "fees_due": 0},
+    "S104": {"name": "Karthik", "attendance": 59, "fees_due": 4500},
+}
+
+
+@tool
+def get_fees_due(student_id: str) -> dict:
+    """Fees due in rupees for one student."""
+    s = STUDENTS.get(student_id)
+    return {"error": "unknown id"} if s is None else {"due": s["fees_due"]}
+
+
+@tool
+def get_attendance(student_id: str) -> dict:
+    """Attendance percent for one student."""
+    s = STUDENTS.get(student_id)
+    return {"error": "unknown id"} if s is None else {"pct": s["attendance"]}
+
+
+@tool
+def list_students_below(threshold: int) -> dict:
+    """IDs of students whose attendance % is below the threshold."""
+    return {"student_ids": [i for i, s in STUDENTS.items()
+                            if s["attendance"] < threshold]}
+
+
+model = ChatGoogleGenerativeAI(model="gemini-3.8-flash")  # GEMINI_API_KEY
+agent = create_agent(model, tools=[get_fees_due, get_attendance,
+                                   list_students_below])
+
+if __name__ == "__main__":
+    goal = ("Which students have attendance under 75% and also have "
+            "fees due? Give their IDs and amounts.")
+    result = agent.invoke({"messages": [{"role": "user", "content": goal}]},
+                          {"recursion_limit": 12})  # the step limit
+    print(result["messages"][-1].text)
+What disappeared: the FunctionDeclaration JSON (the docstring and type hints replace it), the loop, the append lines and Part.from_function_response. recursion_limit counts model calls and tool runs separately, so 12 is roughly the LU10 limit of 6 rounds.
+Run it
+python lc_agent.py
+What you should see (illustrative)
+Two students qualify: S101 (Rs 12,000 due) and S104 (Rs 4,500 due).
+Same answer as LU10, but no log. That is the “hidden” row of the table.
+### Example 2 — Swap the model in one line, and see every step
+Save as lc_swap_trace.py in the same folder. It reuses the tools from Example 1.
+"""LU12 example 2: swap the model in one line; watch every step."""
+from langchain.agents import create_agent
+from langchain.chat_models import init_chat_model
+from lc_agent import get_attendance, get_fees_due, list_students_below
+
+# THE one line. "provider:model". To switch provider, e.g.
+#   "openai:gpt-5.5"  (pip install langchain-openai, OPENAI_API_KEY)
+model = init_chat_model("google_genai:gemini-3.8-flash")
+
+agent = create_agent(model, tools=[get_fees_due, get_attendance,
+                                   list_students_below])
+goal = "Which students under 75% attendance have fees due?"
+
+# stream_mode="updates": one chunk per step, so nothing is hidden.
+step = 0
+for chunk in agent.stream({"messages": [{"role": "user",
+                                         "content": goal}]},
+                          {"recursion_limit": 12},
+                          stream_mode="updates"):
+    for node, update in chunk.items():   # node = "model" or "tools"
+        for msg in update["messages"]:
+            step += 1
+            calls = getattr(msg, "tool_calls", None)
+            if calls:
+                for c in calls:
+                    print(f"[{step}] {node}: wants {c['name']}{c['args']}")
+            else:
+                print(f"[{step}] {node}: {msg.text[:70]}")
+Switching provider really is one string, plus that provider’s package and API key. For an even louder view, add from langchain_core.globals import set_debug and set_debug(True) at the top. For a visual trace, LangChain’s hosted service LangSmith can record runs (it needs a separate account, so it is optional here).
+Run it
+python lc_swap_trace.py
+What you should see (illustrative)
+[1] model: wants list_students_below{'threshold': 75}
+[2] tools: {"student_ids": ["S101", "S103", "S104"]}
+[3] model: wants get_fees_due{'student_id': 'S101'}
+[3] model: wants get_fees_due{'student_id': 'S104'}
+[4] tools: {"due": 12000}
+[5] tools: {"due": 4500}
+[6] model: S101 owes Rs 12,000 and S104 owes Rs 4,500.
+Template for the student note (half a page, handed in with the code):
+LU12 note: what LangChain did and what it hid
+Name / campus:
+1. Lines of code: LU10 version ___  LangChain version ___
+2. Three things LangChain did for me:
+3. Two things it hid that I had to go looking for:
+4. Where the step limit lives now:
+5. One thing I would rather do by hand, and why:
+### Try this yourself
+Remove the docstring from get_fees_due and run again. What error or behaviour change do you see, and why?
+Add a system_prompt="Answer in one sentence." argument to create_agent and compare answers.
+Port the send_reminder approval from LU10. Hint: the simplest way is to keep the input() check inside the tool function itself; then look up LangChain’s human-in-the-loop middleware and compare.
+### If something goes wrong
+ImportError: cannot import name 'create_agent': you have an old LangChain (0.x). Run pip install -U langchain langchain-google-genai.
+“API key not found”: set GEMINI_API_KEY (or GOOGLE_API_KEY) in the same terminal.
+GraphRecursionError: the step limit was hit. Raise recursion_limit slightly or make tool descriptions clearer.
+ValueError about the provider in init_chat_model: the provider’s package (for example langchain-openai) is not installed.

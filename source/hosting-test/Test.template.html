@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lab hosting test</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6474; --line:#e3e6ec; --pass:#167a46; --fail:#b42318; --wait:#8a6d00; --bg:#f7f8fa; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.sub { color: var(--muted); margin: 0 0 20px; }
+  ol { list-style: none; padding: 0; margin: 0; background:#fff; border:1px solid var(--line); border-radius:10px; }
+  li { display:grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 12px 14px; border-top:1px solid var(--line); }
+  li:first-child { border-top: 0; }
+  .st { font-weight: 700; text-align:center; }
+  .st.pass { color: var(--pass); } .st.fail { color: var(--fail); } .st.wait { color: var(--wait); }
+  .name { font-weight: 600; }
+  .detail { color: var(--muted); font-size: 13.5px; word-break: break-word; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:16px; }
+  input { width:100%; padding:8px 10px; border:1px solid #c9ced8; border-radius:6px; font: inherit; }
+  button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid #c9ced8; background:#fff; cursor:pointer; }
+  button.primary { background:#1d4ed8; border-color:#1d4ed8; color:#fff; }
+  .row { display:flex; gap:8px; margin-top:8px; flex-wrap: wrap; }
+  textarea { width:100%; min-height: 160px; font: 12.5px/1.45 ui-monospace, Menlo, monospace; border:1px solid #c9ced8; border-radius:6px; padding:8px; }
+  dialog { border:1px solid var(--line); border-radius: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Lab hosting test</h1>
+  <p class="sub">Checks that everything the AI Workshop Lab needs works inside an Apps Script page. Items 1–8 run by themselves. For item 9, paste a Gemini key below. The key is used only on this page and is not saved anywhere.</p>
+  <ol id="list"></ol>
+
+  <div class="card">
+    <label for="key"><b>Gemini API key</b> (for item 9 only)</label>
+    <input id="key" type="password" autocomplete="off" placeholder="Paste a key from aistudio.google.com/apikey">
+    <div class="row"><button class="primary" id="gemBtn" type="button">Test Gemini</button></div>
+  </div>
+
+  <div class="card">
+    <b>Report</b>
+    <p class="detail" style="margin:4px 0 8px">When everything has finished, copy this and paste it back to Claude.</p>
+    <textarea id="report" readonly></textarea>
+    <div class="row"><button id="copyBtn" type="button">Copy report</button></div>
+  </div>
+</main>
+
+<dialog id="dlg"><p>Dialog works.</p><button type="button" onclick="this.closest('dialog').close()">Close</button></dialog>
+
+<script type="text/plain" id="filler">/*__FILLER__*/</script>
+
+<script>
+"use strict";
+const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v0.29.5/full/";
+const API = "https://generativelanguage.googleapis.com/v1beta/";
+const FILLER_BYTES = /*__FILLER_BYTES__*/0;
+const results = {};
+const TESTS = [
+  ["signin", "Kalvium sign-in (server sees your email)"],
+  ["storage", "Browser storage (localStorage)"],
+  ["worker", "Web Worker from a blob URL"],
+  ["pyodide", "Pyodide from the CDN, inside that worker, with pydantic"],
+  ["xhr", "Synchronous request from the worker (how student code calls Gemini)"],
+  ["cdn", "CodeMirror editor script from cdnjs"],
+  ["size", "Large page served intact (about the size of workshop.html)"],
+  ["ui", "Dialogs and copy-to-clipboard"],
+  ["gemini", "Gemini call from the page (needs your key)"],
+];
+function render() {
+  document.getElementById("list").innerHTML = TESTS.map(([id, name], i) => {
+    const r = results[id] || { state: "wait", detail: id === "gemini" ? "Paste a key above and press Test Gemini." : "Running…" };
+    const mark = r.state === "pass" ? "✓" : r.state === "fail" ? "✕" : "…";
+    return `<li><span class="st ${r.state}">${mark}</span><div><div class="name">${i + 1}. ${name}</div><div class="detail">${escapeHtml(r.detail || "")}</div></div></li>`;
+  }).join("");
+  const lines = [`Lab hosting test · ${new Date().toISOString()}`, `Browser: ${navigator.userAgent}`, `Page origin: ${location.origin}`];
+  TESTS.forEach(([id, name], i) => { const r = results[id]; lines.push(`${i + 1}. ${r ? r.state.toUpperCase() : "WAITING"} · ${name}${r && r.detail ? " · " + r.detail : ""}`); });
+  document.getElementById("report").value = lines.join("\n");
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function set(id, state, detail) { results[id] = { state, detail }; render(); }
+function withTimeout(p, ms, what) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what} timed out after ${ms / 1000} s`)), ms))]); }
+
+// 1. sign-in
+function testSignin() {
+  if (!(window.google && google.script && google.script.run)) { set("signin", "fail", "google.script.run is missing: this page is not running inside Apps Script."); return; }
+  google.script.run
+    .withSuccessHandler((r) => set("signin", r.activeUser ? "pass" : "fail",
+      r.activeUser ? `Signed in as ${r.activeUser} (script runs as ${r.effectiveUser})` : `Email came back empty (script runs as ${r.effectiveUser}). The deployment cannot see who you are.`))
+    .withFailureHandler((e) => set("signin", "fail", "Server call failed: " + (e && e.message || e)))
+    .whoAmI();
+}
+// 2. storage
+function testStorage() {
+  try {
+    localStorage.setItem("labtest", "42");
+    const v = localStorage.getItem("labtest"); localStorage.removeItem("labtest");
+    set("storage", v === "42" ? "pass" : "fail", v === "42" ? "Read back what was written." : "Wrote 42, read back " + v);
+  } catch (e) { set("storage", "fail", String(e.message || e)); }
+}
+// 3–5. worker, pyodide, sync xhr
+const WORKER_SRC = `
+self.onmessage = async (ev) => {
+  const m = ev.data;
+  if (m.cmd === "ping") { self.postMessage({ t: "pong", origin: self.location.origin }); return; }
+  if (m.cmd === "pyodide") {
+    const t0 = Date.now();
+    try {
+      importScripts(m.url + "pyodide.js");
+      const py = await loadPyodide({ indexURL: m.url });
+      const t1 = Date.now();
+      await py.loadPackage(["pydantic"], { messageCallback: () => {} });
+      const v = py.runPython("import sys, pydantic\\nf'Python {sys.version.split()[0]}, pydantic {pydantic.VERSION}'");
+      self.postMessage({ t: "pyodide", ok: true, detail: v + " · core " + ((t1 - t0) / 1000).toFixed(1) + " s, total " + ((Date.now() - t0) / 1000).toFixed(1) + " s" });
+    } catch (e) { self.postMessage({ t: "pyodide", ok: false, detail: String(e && e.message || e) }); }
+    return;
+  }
+  if (m.cmd === "xhr") {
+    try {
+      const x = new XMLHttpRequest();
+      x.open("GET", m.url, false);
+      x.send();
+      // 400/403 without a key still proves the request left the worker and an answer came back.
+      self.postMessage({ t: "xhr", ok: x.status > 0, detail: "HTTP " + x.status + " from Google (an error code here is fine: no key was sent)" });
+    } catch (e) { self.postMessage({ t: "xhr", ok: false, detail: String(e && e.message || e) }); }
+  }
+};`;
+function testWorker() {
+  let w;
+  try { w = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" }))); }
+  catch (e) { set("worker", "fail", String(e.message || e)); set("pyodide", "fail", "Skipped: no worker."); set("xhr", "fail", "Skipped: no worker."); return; }
+  const timer = setTimeout(() => { if (!results.worker) set("worker", "fail", "The worker never answered."); }, 8000);
+  w.onerror = (e) => { clearTimeout(timer); set("worker", "fail", "Worker error: " + (e.message || "blocked")); };
+  w.onmessage = (ev) => {
+    const m = ev.data;
+    if (m.t === "pong") {
+      clearTimeout(timer);
+      set("worker", "pass", "The worker started and answered (worker origin " + m.origin + ").");
+      set("pyodide", "wait", "Downloading Python (about 10–15 MB the first time)…");
+      w.postMessage({ cmd: "xhr", url: API + "models?pageSize=1" });
+      w.postMessage({ cmd: "pyodide", url: PYODIDE_URL });
+      setTimeout(() => { if (results.pyodide && results.pyodide.state === "wait") set("pyodide", "fail", "Still loading after 120 s."); }, 120000);
+    } else if (m.t === "pyodide") set("pyodide", m.ok ? "pass" : "fail", m.detail);
+    else if (m.t === "xhr") set("xhr", m.ok ? "pass" : "fail", m.detail);
+  };
+  w.postMessage({ cmd: "ping" });
+}
+// 6. cdn
+function testCdn() {
+  set("cdn", window.CodeMirror ? "pass" : "fail", window.CodeMirror ? "CodeMirror " + CodeMirror.version + " loaded." : "The CodeMirror script did not load.");
+}
+// 7. size
+function testSize() {
+  const t = document.getElementById("filler").textContent;
+  const ok = t.length === FILLER_BYTES && t.endsWith("END-OF-FILLER");
+  set("size", ok ? "pass" : "fail", `${Math.round(document.documentElement.outerHTML.length / 1024)} KB page; filler ${t.length} of ${FILLER_BYTES} characters arrived${ok ? "" : " (the page was cut short or changed)"}.`);
+}
+// 8. ui
+async function testUi() {
+  const notes = [];
+  let ok = true;
+  try { const d = document.getElementById("dlg"); d.showModal(); const open = d.open; d.close(); notes.push(open ? "dialog opens" : "dialog did not open"); ok = ok && open; }
+  catch (e) { ok = false; notes.push("dialog failed: " + e.message); }
+  try { await navigator.clipboard.writeText("lab"); notes.push("clipboard API works"); }
+  catch (e) {
+    const t = document.createElement("textarea"); t.value = "lab"; document.body.appendChild(t); t.select();
+    let fb = false; try { fb = document.execCommand("copy"); } catch { /* ignore */ } t.remove();
+    notes.push(fb ? "clipboard API blocked, fallback copy works (the lab uses this fallback)" : "clipboard API blocked and fallback failed (Copy buttons won't work; minor)");
+  }
+  set("ui", ok ? "pass" : "fail", notes.join("; ") + ".");
+}
+// 9. gemini
+async function testGemini() {
+  const key = document.getElementById("key").value.trim();
+  if (!key) { set("gemini", "fail", "Paste a key first."); return; }
+  set("gemini", "wait", "Asking Google which models the key can use…");
+  try {
+    const r = await withTimeout(fetch(API + "models?pageSize=200", { headers: { "x-goog-api-key": key } }), 20000, "Listing models");
+    const d = await r.json();
+    if (!r.ok) throw new Error((d.error && d.error.message) || "HTTP " + r.status);
+    const names = (d.models || []).filter((m) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m) => m.name.replace("models/", "")).filter((n) => /^gemini.*flash/.test(n));
+    const model = names.includes("gemini-3.8-flash") ? "gemini-3.8-flash" : names[0];
+    if (!model) throw new Error("The key works but lists no Gemini flash model.");
+    set("gemini", "wait", "Calling " + model + "…");
+    const g = await withTimeout(fetch(`${API}models/${model}:generateContent`, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Reply with exactly: lab ok" }] }], generationConfig: { maxOutputTokens: 50 } }) }), 30000, "The Gemini call");
+    const gd = await g.json();
+    if (!g.ok) {
+      const busy = [429, 503].includes(g.status);
+      set("gemini", busy ? "pass" : "fail", (busy ? "Reached Gemini, which said it is busy or rate-limited (HTTP " + g.status + "). That still proves the page can call it. " : "") + ((gd.error && gd.error.message) || "HTTP " + g.status));
+      return;
+    }
+    const text = (gd.candidates?.[0]?.content?.parts || []).filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
+    set("gemini", "pass", `${model} replied: "${text.slice(0, 60)}". ${names.length} flash models available.`);
+  } catch (e) { set("gemini", "fail", String(e.message || e)); }
+}
+
+document.getElementById("gemBtn").onclick = testGemini;
+document.getElementById("copyBtn").onclick = async (e) => {
+  const t = document.getElementById("report"); t.select();
+  let ok = false; try { await navigator.clipboard.writeText(t.value); ok = true; } catch { try { ok = document.execCommand("copy"); } catch { /* ignore */ } }
+  e.target.textContent = ok ? "Copied" : "Select the text and copy it by hand";
+};
+render();
+testSignin(); testStorage(); testCdn(); testSize(); testUi(); testWorker();
+</script>
+</body>
+</html>

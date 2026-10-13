@@ -1,0 +1,161 @@
+# Slide 18 · The model asks; your code acts
+## Explanation
+In one sentence: in tool calling, you give the model a menu of functions it may ask for; when it wants one it sends back a structured request, your code decides whether to run it, runs it, and returns the result so the model can write the final answer.
+An everyday analogy. A campus manager phones the accounts office: “Can you tell me how much KAL101 owes?” The manager cannot open the accounts system. The accounts clerk checks who is asking, looks it up, writes it in the register, and reads out the figure. The manager then writes the email to the parent. The model is the manager; your code is the clerk.
+How it works, step by step.
+Your app sends the question plus a menu of tools. Each tool has a name, a one-line purpose, and its inputs, for example get_weather(city: string). Only this description is sent; no code.
+The model replies with a request instead of an answer, for example get_weather(city="Chennai"). This is just structured data.
+Your code runs the real function (after any checks you like) and sends the result back, together with the conversation so far.
+The model writes the final answer using that result.
+The crucial point: the model never runs anything itself. It can only ask. That means every action can be checked (is this student id valid? is this user allowed?), limited (refuse anything not on the menu) and logged (who asked for what, when).
+Why it matters at work. This is how AI assistants book meetings, look up records, raise tickets or query a database. Because a person’s code sits between the model’s wish and the real system, an organisation can let a model “use” its systems without handing it the keys. Most real failures of AI tools happen at exactly this boundary, so understanding it matters more than any framework.
+Common misconceptions.
+“The model executes my function.” It does not. It produces the name and arguments. Your code executes.
+“The model will only ask for valid things.” It may invent a student id or pass a wrong format. Always validate.
+“The tool description is just documentation.” The model reads it to decide when and how to call. A vague description gives poor calls.
+“Tool calling is an agent.” One request and one answer is a single round trip. An agent is a loop of many (LU10).
+Google’s SDK can run your Python functions automatically (“automatic function calling”). We switch that off on purpose, so students see the request and the result travel back and forth.
+Key terms.
+Tool / function declaration: the menu entry: name, purpose, input schema.
+Function call: the model’s structured request to run a tool with given arguments.
+Function response: the result your code sends back.
+Round trip: question out, request back, result out, answer back.
+Guardrail: a check in your code that can refuse a request.
+### What to look for when evaluating
+Can the student print the raw function call the model asked for, before anything runs?
+Is there a check that refuses unknown tools or invalid arguments, and does the model get told it was refused?
+Is every call logged with its arguments and result?
+Can they explain why the model’s previous reply must be sent back with the result?
+Do they build it with the raw API before using automatic calling or a framework?
+## Worked examples
+### Setup
+Folder: ai-workshop/lu09-tools/.
+pip install google-genai
+Model: gemini-3.8-flash, as in Slide 16 (names change; check the models page). The “database” is a plain Python dictionary with invented student ids.
+### Example 1 — One tool, one round trip
+File: one_tool.py.
+# one_tool.py - the model asks for a function; our code runs it
+from google import genai
+from google.genai import types
+
+client = genai.Client()
+MODEL = "gemini-3.8-flash"
+FEES_DB = {"KAL101": 12500, "KAL102": 0}  # fake database: rupees due
+
+# The "menu" entry: name, purpose and inputs - no code is sent
+fees_tool = types.FunctionDeclaration(
+    name="get_fees_due",
+    description="Look up the tuition fees a student still owes, in INR.",
+    parameters_json_schema={
+        "type": "object",
+        "properties": {"student_id": {"type": "string"}},
+        "required": ["student_id"],
+    },
+)
+config = types.GenerateContentConfig(
+    tools=[types.Tool(function_declarations=[fees_tool])],
+    # Switch off the SDK's auto-run so we see every step ourselves
+    automatic_function_calling=types.AutomaticFunctionCallingConfig(
+        disable=True),
+)
+
+question = "How much does student KAL101 still owe?"
+history = [types.Content(role="user", parts=[types.Part(text=question)])]
+
+# Round 1: question + menu go out; a request comes back (not an answer)
+first = client.models.generate_content(
+    model=MODEL, contents=history, config=config)
+call = first.function_calls[0]
+print("Model asked for:", call.name, dict(call.args))
+
+# Our code runs the real function and wraps the result
+amount = FEES_DB.get(call.args["student_id"], "unknown id")
+result = types.Part.from_function_response(
+    name=call.name, response={"fees_due_inr": amount})
+
+# Round 2: send history + model's request + our result; get the answer
+history.append(first.candidates[0].content)  # the model's request
+history.append(types.Content(role="user", parts=[result]))
+final = client.models.generate_content(
+    model=MODEL, contents=history, config=config)
+print("Final answer:", final.text)
+Line by line in plain terms: the FunctionDeclaration is the menu entry, written as a JSON schema (a standard way to describe inputs). first.function_calls is the list of requests in the model’s reply; each has .name and .args. We append the model’s own reply (first.candidates[0].content) to the history before our result. This matters: the model needs to see its own request, and newer Gemini models attach hidden “thought signatures” to it that must be sent back.
+Run it:
+python one_tool.py
+What you should see (illustrative):
+Model asked for: get_fees_due {'student_id': 'KAL101'}
+Final answer: Student KAL101 still owes Rs 12,500 in tuition fees.
+### Example 2 — Two tools, a gatekeeper and a log
+File: two_tools.py. The model may ask for both tools at once. Our code refuses unknown tools or student ids, tells the model it refused, and writes every call to tool_calls.log.
+# two_tools.py - two tools, a safety check, and a log of every call
+import logging
+from google import genai
+from google.genai import types
+
+logging.basicConfig(filename="tool_calls.log", level=logging.INFO,
+                    format="%(asctime)s %(message)s")
+client = genai.Client()
+MODEL = "gemini-3.8-flash"
+FEES = {"KAL101": 12500, "KAL102": 0}
+ATTENDANCE = {"KAL101": 81, "KAL102": 68}  # percent
+
+
+def get_fees_due(student_id):
+    return {"fees_due_inr": FEES[student_id]}
+
+
+def get_attendance(student_id):
+    return {"attendance_percent": ATTENDANCE[student_id]}
+
+
+TOOLS = {"get_fees_due": get_fees_due, "get_attendance": get_attendance}
+PURPOSE = {"get_fees_due": "Tuition fees a student still owes, in INR.",
+           "get_attendance": "A student's attendance this semester, in %."}
+ID_ARG = {"type": "object", "properties": {"student_id": {"type": "string"}},
+          "required": ["student_id"]}
+menu = [types.FunctionDeclaration(name=n, description=PURPOSE[n],
+                                  parameters_json_schema=ID_ARG)
+        for n in TOOLS]
+config = types.GenerateContentConfig(
+    tools=[types.Tool(function_declarations=menu)],
+    automatic_function_calling=types.AutomaticFunctionCallingConfig(
+        disable=True))
+
+question = "Is KAL102 at risk? Check fees and attendance."
+history = [types.Content(role="user", parts=[types.Part(text=question)])]
+first = client.models.generate_content(model=MODEL, contents=history,
+                                       config=config)
+results = []
+for call in first.function_calls or []:  # the model may ask for several
+    sid = call.args.get("student_id", "")
+    if call.name not in TOOLS or sid not in FEES:  # the gatekeeper
+        out = {"error": f"refused: unknown tool or student '{sid}'"}
+    else:
+        out = TOOLS[call.name](sid)
+    logging.info("%s(%s) -> %s", call.name, dict(call.args), out)
+    print("Ran", call.name, dict(call.args), "->", out)
+    results.append(types.Part.from_function_response(name=call.name,
+                                                     response=out))
+history += [first.candidates[0].content,
+            types.Content(role="user", parts=results)]
+final = client.models.generate_content(model=MODEL, contents=history,
+                                       config=config)
+print("Final answer:", final.text)
+TOOLS maps each name to a real Python function, so the gatekeeper can refuse any name not on the list. or [] handles the case where the model answers directly without asking for a tool. All results go back together in one message. This is still a single round trip; if the model wanted a further tool after seeing the results, we would need a loop, which is LU10.
+Run it:
+python two_tools.py
+What you should see (illustrative):
+Ran get_fees_due {'student_id': 'KAL102'} -> {'fees_due_inr': 0}
+Ran get_attendance {'student_id': 'KAL102'} -> {'attendance_percent': 68}
+Final answer: KAL102 has no fees due, but attendance is 68%, which is
+below the usual 75% requirement, so the student is at risk.
+Change the question to ask about KAL999 and the log shows a refusal; the model should then say it could not find that student.
+### Try this yourself
+Add a third tool, get_mentor(student_id), with its own dictionary and description. Ask a question that needs it.
+Make the gatekeeper stricter: refuse any id that does not match the pattern KAL followed by three digits, before even looking it up. Log refusals at WARNING level.
+Ask “Compare KAL101 and KAL102 on fees and attendance.” Count how many calls the model requests in one reply, and read tool_calls.log to confirm what ran.
+### If something goes wrong
+TypeError: 'NoneType' object is not subscriptable on first.function_calls[0]: the model answered directly without a tool. Print first.text; make the question or tool description clearer, or use the or [] pattern from Example 2.
+400 error mentioning function response or thought signature: you sent the result without first appending first.candidates[0].content. Keep the order: question, model’s request, your results.
+KeyError: 'student_id': the model used a different argument name. Use call.args.get(...) and check your schema’s required list.
+The functions seem to run by themselves and you never see a function call: automatic function calling is on. Check the AutomaticFunctionCallingConfig(disable=True) line.

@@ -1,0 +1,14 @@
+# Slide 32 · Next: the hands-on workshop
+This guide is also a self-paced path. If you want to build every example yourself, plan for about 18 sessions of 1–2 hours each, roughly one per learning unit. Complete Chapter 0 first; it takes one session on its own.
+Suggested order and pace.
+Sessions 1–6 (Year 1, LU1–6): one unit per session. By session 6 you will have a deployed Streamlit app. Keep the pace steady; these foundations are reused everywhere.
+Sessions 7–12 (Years 2–3, LU7–12): embeddings and RAG (LU7–8) may each need a longer session. Do the hand-built agent (LU10) before the LangChain port (LU12) so the framework makes sense.
+Sessions 13–18 (Year 4, LU13–18): MCP concepts, then your own server, LangGraph, CrewAI, hardening, and the capstone. Give LU16 a little extra time for its separate environment, and treat LU18 as two or three sessions if you build a full capstone.
+How to work through a unit.
+Read the Explanation once, without code.
+Type the examples rather than copying them; you will notice more.
+Run them, then do at least the first “Try this yourself” exercise.
+Commit to GitHub at the end of every session with a one-line message about what you learned.
+Keep a short “failure log”: each error you hit and what fixed it. It is excellent viva practice, and it shows you what students will struggle with.
+When you get stuck. Read the error’s last line first, check “If something goes wrong”, confirm library versions with pip show <package>, and check the model name is still current. Then ask a coding agent, and make sure you understand its fix before moving on.
+Using it to evaluate delivery. After each unit you build yourself, sit in on the matching trainer session with the Slide 30 checklist. Having hit the errors yourself, you will quickly see whether a trainer is teaching the real work.

@@ -1,0 +1,149 @@
+# Slide 11 · Talking to a model from your own code
+## Explanation
+Calling an LLM from code means your program sends a request over the internet to the provider’s servers, and gets text back. It looks like calling a function, but every call is a network trip that takes time, costs tokens, and can fail.
+An everyday analogy: sending a question to an expert by courier, where the expert has no filing cabinet. Each envelope must contain the whole story so far, because the expert does not remember your last letter. Longer envelopes cost more postage and take longer to read. Sometimes the courier is late, or the office is closed, or you have sent too many envelopes today.
+How it works, step by step, using the slide’s code:
+from google import genai loads Google’s official Python library (the SDK, a ready-made toolkit for talking to the service).
+client = genai.Client() creates a connection object. It quietly reads your key from the GEMINI_API_KEY environment variable, so the key never appears in your code.
+client.models.generate_content(model=..., contents=...) packs the model name and your text into a request, sends it, and waits.
+The server turns your text into tokens, runs the model, and sends back a response object.
+print(reply.text) pulls out the generated text.
+Three facts follow from this design:
+Request in, text out. The model has no access to your laptop, files or database unless your code sends that content in the request.
+Stateless. The server keeps no memory between calls. To hold a conversation, your code resends the earlier messages every time. A chat that “remembers” is your code doing the remembering.
+Every call costs tokens and time. A token is a chunk of text, roughly three-quarters of an English word. You pay (or use free quota) for tokens sent and received. Because history is resent, a long chat gets more expensive with each turn.
+Why it matters at work: real services have outages, slow moments and rate limits. A demo that crashes with a red traceback when the network blips will not survive a placement interview, let alone production. And a key pasted into code and pushed to GitHub can be found by bots within minutes and used on your account.
+Common misconceptions:
+“The model remembers me.” The API does not. Chat apps store history and resend it.
+“An error means my code is wrong.” Not always. Errors starting with 5 (server) or 429 (too many requests) are often temporary; errors like 400 or 403 usually mean the request or key is wrong.
+“Retry immediately, as often as needed.” Hammering a busy server makes things worse. Wait longer after each failure.
+“The key is safe in a private repo.” Repos get made public, forked or shared. Keep keys in environment variables or secret stores only.
+Key terms:
+SDK: software development kit, a library that wraps the raw web requests in friendly Python functions.
+API key: a secret string that identifies your account; treat it like a card PIN.
+Token: the unit models read and write in; usage and cost are counted in tokens.
+Rate limit: the maximum calls or tokens allowed per minute or per day; going over returns error 429.
+Exponential backoff: retrying after waits that double each time (2 s, 4 s, 8 s), often with a small random extra called jitter.
+### What to look for when evaluating
+No API key appears anywhere in the code or the git history; git log -p | grep AIza finds nothing.
+Students can explain why a multi-turn chat gets slower and costlier as it grows.
+The program gives a friendly message, not a traceback, when the network is off (test by switching off Wi-Fi).
+Retries are limited in number, wait longer each time, and only happen for temporary errors.
+Students print and read token usage, and can estimate the cost of 1,000 calls.
+## Worked examples
+### Setup
+Folder: ai-workshop/lu04-first-api-call/. The examples use gemini-3.8-flash, a current free-tier model when this was written; model names change, so check the Gemini API models page if you get a “model not found” error.
+cd ai-workshop
+mkdir lu04-first-api-call && cd lu04-first-api-call
+pip install google-genai
+Confirm the key is visible to Python (it prints True or False, never the key):
+python -c "import os; print('GEMINI_API_KEY' in os.environ)"
+### Example 1 — A terminal chat that remembers
+The SDK offers a chat session, client.chats.create(...). It is a convenience: it keeps a Python list of every message on your machine, and each send_message sends that whole list plus your new message. The server still remembers nothing. File: chat.py.
+"""A terminal chat that remembers the conversation. Type 'quit' to stop."""
+from google import genai
+from google.genai import types
+
+MODEL = "gemini-3.8-flash"
+client = genai.Client()  # reads GEMINI_API_KEY from the environment
+
+# A chat session keeps the history list for us, on our side.
+chat = client.chats.create(
+    model=MODEL,
+    config=types.GenerateContentConfig(
+        system_instruction="You are a friendly placement mentor at an "
+        "Indian engineering college. Keep answers under 80 words.",
+    ),
+)
+
+while True:
+    question = input("You: ").strip()
+    if question.lower() in {"quit", "exit"}:
+        break
+    if not question:
+        continue  # don't pay for an empty message
+    reply = chat.send_message(question)  # sends history + new message
+    print("Mentor:", reply.text)
+
+# Show what was actually stored: every turn, both sides.
+history = chat.get_history()
+print(f"\nThe session now holds {len(history)} messages:")
+for message in history:
+    text = "".join(part.text or "" for part in message.parts)
+    print(f"  {message.role:<6} {text[:60]!r}")
+Run it:
+python chat.py
+What you should see (illustrative; model replies vary):
+You: I'm a second-year CSE student. What should I learn first?
+Mentor: Start with one language well (Python), then data structures...
+You: How long should that take me?
+Mentor: For a second-year student, plan about three months for...
+You: quit
+
+The session now holds 4 messages:
+  user   "I'm a second-year CSE student. What should I learn first?"
+  model  'Start with one language well (Python), then data structure'
+  user   'How long should that take me?'
+  model  'For a second-year student, plan about three months for...'
+The second answer knew you were a second-year student only because message 1 was sent again with message 3. The roles are user and model; that is how Gemini labels the two sides.
+### Example 2 — A careful call: timeout, retries, token usage
+The SDK raises errors from google.genai.errors: ClientError for 4xx codes (your request, key or quota) and ServerError for 5xx codes (Google’s side); both inherit from APIError, which carries a numeric .code. Network failures and timeouts surface as other exceptions from the underlying web library. File: robust_call.py.
+"""One careful API call: timeout, retries with backoff, token usage."""
+import random
+import time
+
+from google import genai
+from google.genai import errors, types
+
+MODEL = "gemini-3.8-flash"
+RETRYABLE = {429, 500, 502, 503, 504}  # busy, over limit, server trouble
+# Give up on any single attempt after 30 s (the SDK counts milliseconds).
+client = genai.Client(http_options=types.HttpOptions(timeout=30_000))
+
+
+def ask(prompt, attempts=4):
+    """Call the model; wait longer after each retryable failure."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return client.models.generate_content(
+                model=MODEL, contents=prompt)
+        except errors.ClientError as e:  # 4xx: usually our fault
+            if e.code != 429 or attempt == attempts:
+                raise  # wrong key or bad request: retrying won't help
+        except errors.ServerError as e:  # 5xx: Google's side
+            if e.code not in RETRYABLE or attempt == attempts:
+                raise
+        wait = 2 ** attempt + random.random()  # 2, 4, 8 s plus jitter
+        print(f"Attempt {attempt} failed; retrying in {wait:.1f} s")
+        time.sleep(wait)
+
+
+try:
+    reply = ask("In two sentences: why should a student learn SQL?")
+except errors.APIError as e:
+    print(f"The AI service is unavailable ({e.code}). Try again later.")
+except Exception as e:  # network down, timeout and similar
+    print(f"Could not reach the AI service: {type(e).__name__}")
+else:
+    print(reply.text)
+    usage = reply.usage_metadata
+    print(f"\nTokens in: {usage.prompt_token_count}, "
+          f"out: {usage.candidates_token_count}, "
+          f"total: {usage.total_token_count}")
+Run it:
+python robust_call.py
+What you should see (illustrative; text and token counts vary):
+SQL is how almost every company stores and queries its data...
+It is also one of the most common screening topics in interviews.
+
+Tokens in: 14, out: 41, total: 312
+Two things to notice. First, total can be larger than in plus out: on newer “thinking” models, internal reasoning tokens (usage.thoughts_token_count) are counted and billed too. Second, switch off Wi-Fi and run again: you get one clear sentence instead of a traceback. The SDK can also retry for you with types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=4)); writing the loop once by hand shows students what that option does.
+### Try this yourself
+In chat.py, print reply.usage_metadata.prompt_token_count after each answer. Chat for six turns and watch the input count climb.
+Change the key to a wrong value for one run (GEMINI_API_KEY=wrong python robust_call.py on macOS/Linux). Which branch runs, and why is there no retry?
+Add a max_turns limit to chat.py: after 10 turns, keep only the last 6 messages by creating a new chat with client.chats.create(model=MODEL, history=history[-6:]). Explain the trade-off you just made.
+### If something goes wrong
+ValueError mentioning a missing API key: the environment variable is not set in this terminal. Re-open the terminal or re-run the Chapter 0 step.
+ClientError: 400 or 403: bad request or invalid key. Check the key in Google AI Studio; do not retry in a loop.
+ClientError: 429 RESOURCE_EXHAUSTED: free-tier limit hit. Wait a minute (per-minute limit) or until the next day (daily limit). Your current limits are shown in Google AI Studio.
+ClientError: 404 model not found: the model name has been retired or mistyped; update MODEL. 

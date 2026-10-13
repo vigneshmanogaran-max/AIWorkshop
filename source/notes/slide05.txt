@@ -1,0 +1,10 @@
+# Slide 05 · What changed from the original
+The revised plan keeps most of the original topics but changes order, emphasis and checkpoints. Each change addresses a specific weakness.
+Split by year. Topics now follow the degree. Year 1 students get skills they can use immediately; harder material waits until they can program comfortably.
+AI-assisted coding gets a full unit (LU2). Previously assumed; now taught and assessed, because it is the skill every graduate needs.
+Agents built by hand before frameworks. Students write tool calling (LU9) and an agent loop (LU10) in plain Python before touching LangChain (LU12). Frameworks hide the machinery; seeing it first makes the framework easier to understand and debug.
+Each framework tied to one problem. LangChain for porting a hand-built app, LangGraph for multi-step workflows, CrewAI for multi-agent work. No framework is taught “because it is popular”.
+LLM basics and evals moved to TinkerLLM. This workshop only recaps them (Slide 07), which frees time for building.
+A production unit and a viva at every stage. LU17 covers cost, errors, security and monitoring. A viva (short oral check) at the end of each stage makes students explain what they built, which is the strongest guard against copy-paste learning.
+A 2-hour bridge for the first Year-4 cohort. Today’s final-year students skipped LU7–12 under the old plan. A short bridge session covers embeddings, RAG and the agent loop so they can start Year 4 work.
+For a reviewer, the viva is the change to watch most closely: it is where you learn whether a student can explain their own code.

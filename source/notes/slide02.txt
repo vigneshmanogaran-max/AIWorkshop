@@ -1,0 +1,7 @@
+# Slide 02 · Three lenses on every concept
+Every concept in the workshop is taught through three lenses, in the same order. The idea is that knowing a term is not the same as being able to judge it, and judging it is not the same as being able to build it.
+Understand. What is this, in plain words, and why does it exist? A student should be able to explain it to a non-technical person, with an analogy, without jargon. In this guide this is the “Explanation” section.
+Evaluate. How would you tell good from bad? On the slides these appear as blue “What to check” boxes. They list concrete tests: does the answer cite its source, does the cost stay within budget, does the agent stop when it should. In this guide they become “What to look for when evaluating”.
+Build. Can you make a small working version yourself? In this guide this is “Worked examples” and “Try this yourself”.
+Why three lenses rather than one? AI tools make the “Build” step look easy: a coding assistant can produce a chatbot in minutes. What employers pay for is the “Evaluate” lens, the ability to tell whether that chatbot is correct, safe and affordable. The blue boxes exist so this lens is never skipped.
+For a reviewer watching a session, a quick check: did the trainer cover all three lenses for the main concept, or only one? A session that is all demo (Build) or all theory (Understand) is incomplete.

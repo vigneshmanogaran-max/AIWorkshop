@@ -1,0 +1,8 @@
+# Slide 06 · Stage 1: Becoming an AI-native developer
+This divider opens Year 1 (LU1 to LU6). “AI-native developer” means someone for whom AI tools are a normal part of how they write software, the way search engines are a normal part of how they look things up. It does not mean someone who lets AI do the thinking.
+By the end of Stage 1, every student should be able to do three things:
+Build with a coding agent. Give an agent a clear task, review what it changes, run and test the result, and fix or reject bad code.
+Call a model from code. Write a short Python program that sends a prompt to an LLM through an API and uses the reply, including asking for structured output (such as JSON) that a program can read reliably.
+Ship to a public URL. Put a small AI app on the internet (with Streamlit Community Cloud, via GitHub) so anyone with the link can use it, with the API key kept secret.
+These three are deliberately concrete. Each produces evidence: a reviewed commit, a working script, a live link. The Stage 1 viva asks the student to walk through all three.
+The next two slides set the foundation: a short recap of what an LLM is, and a map of the AI stack showing where each later unit fits.

@@ -1,0 +1,10 @@
+AI Skills for the Workplace
+Study notes to accompany the 32-slide deck: explanations, worked examples, and setup
+Prepared for Vignesh · Kalvium UG Computer Science
+October 2026
+Table of Contents
+# How to use these notes
+Each concept slide in the deck has about three pages here: a one-page Explanation (what it is, an analogy, how it works, what to look for when evaluating a session), then about two pages of Worked examples (setup, complete code, how to run it, illustrative output, exercises, and fixes for common errors). Introductory and closing slides have shorter notes.
+Start with Chapter 0 to set up your machine once. Every later example assumes that setup: Python 3.11 or later, a virtual environment in an ai-workshop folder, VS Code, git, and a free Gemini API key stored as the GEMINI_API_KEY environment variable.
+About versions. All code was checked in October 2026 against the then-current libraries: google-genai 2.28, chromadb 1.5, langchain 1.4, langgraph 1.2, crewai 1.15, and mcp 2.2. It uses the model name gemini-3.8-flash. The code was compiled and import-checked, and most scripts were run end to end with a stand-in for the model; live model calls could not be made while preparing these notes, so all model output shown is illustrative. Model names and library APIs change often. If something fails, check the library’s current documentation first.
+Two corrections to the deck. Slide 11’s code now uses gemini-3.8-flash (Google restricts gemini-2.5-flash for new users). Slide 24’s code now uses from mcp.server import MCPServer, the version 2 name for what older tutorials call FastMCP.

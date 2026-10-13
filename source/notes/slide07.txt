@@ -1,0 +1,132 @@
+# Slide 07 · What an LLM actually is
+## Explanation
+In one sentence: a large language model (LLM) is a program that, given some text, predicts the most likely next piece of text, over and over, until it has written an answer.
+This is a recap. TinkerLLM covers how LLMs are trained and evaluated in depth. Here we need only the four ideas that change how you write code against one.
+The analogy. Picture a brilliant intern who has read most of the public internet. They write fluently on almost anything. But they have no memory: each time you walk up to their desk, they have never met you. And they have no phone: they cannot look anything up or contact anyone. Whatever you hand them on paper is all they know about your situation. Two later techniques fix these gaps. RAG hands the intern the right notes (your documents) with each question. Tools give the intern a phone: a way to call a calculator, a database or a web search.
+How it works, step by step.
+Your text is split into tokens, word-pieces. “Placement” might be one token; an unusual word may be three or four.
+The model reads all the tokens it has been given, its context window.
+It calculates a probability for every possible next token and picks one.
+It adds that token to the text and repeats, until it decides it has finished.
+The API sends the finished text back. The model keeps nothing.
+Temperature controls step 3. At low temperature the model nearly always picks the most likely token, so answers are predictable. At high temperature it more often picks less likely tokens, so answers vary and can become odd.
+Why it matters at work.
+Cost and limits are counted in tokens, not words. Languages other than English often use more tokens per word, so the same message in Tamil or Hindi can cost more and fill the context window faster.
+Statelessness means that every “chatbot that remembers” is your code re-sending the conversation each time. That costs tokens on every turn.
+Temperature is a product decision: low for extracting fee amounts from a receipt, higher for brainstorming event names.
+Common misconceptions.
+“It looks things up.” It does not, unless you give it a tool or documents.
+“It remembers our last chat.” Apps like Gemini or ChatGPT simulate memory by storing and re-sending history.
+“Temperature 0 means always correct.” It means more repeatable, not more true. A wrong answer can be repeated reliably.
+“A token is a word.” Roughly three-quarters of an English word on average; very different in other scripts.
+Key terms.
+Token: a word-piece; the unit the model reads, writes and bills by.
+Context window: the maximum tokens the model can consider in one call, including your prompt and its answer.
+Stateless: keeping no memory between separate calls.
+Temperature: a setting that trades predictability for variety.
+A practical note on current models: Google’s documentation for its Gemini 3 family strongly recommends leaving temperature at its default of 1.0, and warns that lower values can cause looping or weaker reasoning. The temperature example below still shows the effect clearly, but in real apps for these models, change the prompt before you change the temperature.
+### What to look for when evaluating
+Can the student explain why a chatbot “remembers” when the model is stateless?
+Do they estimate cost in tokens and know that non-English text can cost more?
+Do they choose temperature by task, and know it does not improve accuracy?
+Do they avoid saying the model “knows” or “looks up” things it was never given?
+## Worked examples
+### Setup
+Folder: ai-workshop/lu01-llm-recap/ (create it and cd into it).
+Install: pip install google-genai (already done in Chapter 0).
+GEMINI_API_KEY set as in Chapter 0; .venv active.
+### Example 1 — Count tokens in English and Tamil
+count_tokens asks the API to split text into tokens without generating an answer. Save as tokens.py:
+# tokens.py - how many tokens does the same sentence cost in two languages?
+from google import genai
+
+MODEL = "gemini-3.8-flash"
+client = genai.Client()
+
+samples = {
+    "English": "Placement week starts on Monday. Bring your resume.",
+    "Tamil": "வேலைவாய்ப்பு வாரம் திங்கள் அன்று தொடங்குகிறது. "
+             "உங்கள் சுயவிவரத்தைக் கொண்டு வாருங்கள்.",
+}
+
+for language, text in samples.items():
+    # count_tokens asks the API to split the text; no answer is generated.
+    result = client.models.count_tokens(model=MODEL, contents=text)
+    words = len(text.split())
+    print(f"{language:8} words={words:3}  tokens={result.total_tokens:3}")
+    print(f"         tokens per word = {result.total_tokens / words:.1f}")
+Run it:
+python tokens.py
+What you should see (illustrative; exact counts depend on the model’s tokeniser):
+English  words=  8  tokens= 11
+         tokens per word = 1.4
+Tamil    words=  8  tokens= 25
+         tokens per word = 3.1
+The point is the ratio, not the numbers. If Tamil comes out higher per word, the same conversation costs more and fills the context window sooner.
+### Example 2 — Temperature and statelessness
+First, the same prompt three times at two temperatures. Save as temperature.py:
+# temperature.py - same prompt, low vs high temperature, three runs each.
+from google import genai
+from google.genai import types
+
+MODEL = "gemini-3.8-flash"
+client = genai.Client()
+
+PROMPT = "Suggest a name for a college coding club. Reply with the name only."
+
+for temp in [0.0, 1.5]:
+    print(f"--- temperature {temp} ---")
+    # The config object carries settings that change how the model answers.
+    config = types.GenerateContentConfig(temperature=temp)
+    for run in range(1, 4):
+        response = client.models.generate_content(
+            model=MODEL, contents=PROMPT, config=config
+        )
+        print(f"run {run}: {response.text.strip()}")
+Run it with python temperature.py. What you should see (illustrative):
+--- temperature 0.0 ---
+run 1: Code Crafters
+run 2: Code Crafters
+run 3: Code Crafters
+--- temperature 1.5 ---
+run 1: Byte Brigade
+run 2: The Syntax Society
+run 3: Loop Legends
+Now statelessness. Save as stateless.py:
+# stateless.py - the model forgets everything between separate calls.
+from google import genai
+
+MODEL = "gemini-3.8-flash"
+client = genai.Client()
+
+# Call 1: tell the model a fact.
+first = client.models.generate_content(
+    model=MODEL, contents="Hi, my name is Priya. Please remember it."
+)
+print("Call 1:", first.text.strip())
+
+# Call 2: a brand-new call. Nothing from call 1 is sent.
+second = client.models.generate_content(
+    model=MODEL, contents="What is my name?"
+)
+print("Call 2:", second.text.strip())
+
+# Call 3: a chat session. The SDK quietly re-sends the history each time.
+chat = client.chats.create(model=MODEL)
+chat.send_message("Hi, my name is Priya. Please remember it.")
+third = chat.send_message("What is my name?")
+print("Chat:  ", third.text.strip())
+Run it with python stateless.py. What you should see (illustrative):
+Call 1: Nice to meet you, Priya! I'll keep that in mind for this chat.
+Call 2: I don't know your name. You haven't told me yet.
+Chat:   Your name is Priya.
+Notice that call 1 promises to remember, and call 2 proves it cannot. The chat works only because the SDK keeps the history in your program and sends it again.
+### Try this yourself
+Add a Hindi sentence (or any language you know) to samples in tokens.py. Which language costs most per word?
+In temperature.py, add 0.7 to the list and change the prompt to “Write a one-line tagline for a hackathon.” At which temperature do answers start to feel unreliable?
+Make call 2 in stateless.py “remember” without using chats: build a single string containing the first message, the model’s reply and the new question, and send that. Then use count_tokens to compare the size of call 2 before and after. This is exactly what chat apps pay for on every turn.
+### If something goes wrong
+KeyError or “API key not valid”: the key is not in this terminal. Open a fresh terminal and re-check as in Chapter 0, Step 6.
+404 or “model not found”: the model name has been retired. Replace MODEL with a current Flash model from AI Studio.
+Temperature 0 answers are not identical: this can happen. Low temperature makes answers more repeatable, not guaranteed identical.
+429 RESOURCE_EXHAUSTED: you hit the free-tier limit. Wait a minute; temperature.py makes six calls quickly.

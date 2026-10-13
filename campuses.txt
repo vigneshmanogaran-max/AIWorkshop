@@ -1,0 +1,3 @@
+# One campus per line, exactly as students should see it in Settings.
+# Lines starting with # are ignored. Fill this in BEFORE running golive.sh;
+# after that, add or change campuses in the Campuses tab of the Sheet instead.

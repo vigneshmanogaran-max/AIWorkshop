@@ -1,0 +1,195 @@
+# Slide 09 · Coding with an AI agent is a loop
+## Explanation
+A coding agent is an AI tool that reads your project, plans a change, writes or edits code across several files, and can run commands. You stay in charge by working in a loop: Specify, Generate, Verify, Refine.
+Think of a site engineer managing a contractor. The engineer does not lay bricks. She hands over a drawing with measurements, lets the crew build, walks the site with a tape measure, and sends back a list of corrections. A good engineer is judged by the drawing and the inspection, not by how fast she can lay bricks herself. Coding with an agent works the same way.
+How the loop works, step by step:
+Specify. Write down what to build, the limits (language, libraries, files it may touch), and what “done” means. “Done” should be testable: “running python attendance_summary.py data.csv prints one line per campus”.
+Generate. The agent reads the folder, proposes a plan, and writes code. It may create several files at once. Read the plan before you approve it.
+Verify. Run the code. Run the tests. Then read every changed line, using git diff or the tool’s diff view. If you cannot explain a line, you have not verified it.
+Refine. Paste the exact error message back. Ask for a fix and a test that would have caught the problem. Go round again.
+Why this matters at work: agents now write a large share of routine code in many teams. Employers no longer pay for typing speed. They pay for someone who can describe a problem precisely and spot what is wrong in code they did not write. A graduate who accepts code blindly is a liability. One who catches the agent’s mistake before it reaches users is valuable.
+Common misconceptions:
+“The agent tested it, so it works.” Agents sometimes write tests that pass by testing the wrong thing, or quietly weaken a test to make it pass.
+“A longer prompt is a better spec.” A spec is better when it is precise about inputs, outputs and edge cases, not when it is longer.
+“I don’t need to know Python any more.” You need to read Python fluently. Writing from scratch matters less; reading matters more.
+“The tools are interchangeable.” They share the loop, but they differ in cost, free limits and how much they do without asking. Learn the loop; the tool will change.
+Key terms:
+Coding agent: an AI that can read files, edit them and run commands, not just suggest one line. Examples: Claude Code, Cursor, GitHub Copilot (agent mode), Gemini CLI.
+Specification (spec): a short written description of what to build and how to tell it is finished.
+Diff: a view showing exactly which lines were added (+) and removed (-).
+Test: a small piece of code that checks other code gives the expected answer, so a machine can re-check it every time.
+Regression: something that used to work and broke after a change.
+### What to look for when evaluating
+Students write the spec before opening the agent, and the spec has a testable definition of “done”.
+Ask a student to explain three lines of code they accepted. Fluent answers mean they reviewed; vague answers mean they did not.
+Give a pull request with a planted bug. Can the student find it from the diff and tests alone?
+The trainer shows the agent getting something wrong and how to recover, not only smooth demos.
+Students commit with git before each agent session, so any bad change can be undone.
+## Worked examples
+### Setup
+Folder: ai-workshop/lu02-coding-agent/. You need one coding agent. The primary choice here is Gemini CLI, because a personal Google account gets a free daily allowance (at the time of writing, about 60 requests a minute and 1,000 a day; check the project’s README for current limits). It needs Node.js 20 or later from nodejs.org.
+cd ai-workshop
+mkdir lu02-coding-agent && cd lu02-coding-agent
+pip install pytest
+npm install -g @google/gemini-cli
+gemini
+The first gemini run asks you to sign in with Google in the browser. To use your existing key instead, the CLI reads GEMINI_API_KEY if it is set.
+Alternative: Claude Code. It needs a paid Claude plan (Pro or higher) or an Anthropic Console account; the free claude.ai plan does not include it. Install on macOS, Linux or WSL with curl -fsSL https://claude.ai/install.sh | bash, or on Windows PowerShell with irm https://claude.ai/install.ps1 | iex, then run claude in the project folder. The loop below is identical in either tool.
+Before every agent session, save a checkpoint so you can undo anything:
+git init
+git add -A && git commit -m "checkpoint before agent"
+Create a small data file, attendance.csv, to test with:
+date,campus,mentor,status
+2026-10-01,Chennai,Anitha R,present
+2026-10-01,Chennai,Karthik S,absent
+2026-10-01,Pune,Rohan M,present
+2026-10-01,Pune,Sneha K,leave
+2026-10-02,Chennai,Anitha R,Present
+2026-10-02,Pune,Rohan M,present
+### Example 1 — A specification, the reviewed result, and a checklist
+Paste this spec into the agent. Notice it says what to build, the limits, the edge cases, and what “done” means.
+Build a command-line tool: attendance_summary.py
+
+INPUT: one argument, a path to a CSV with columns
+  date, campus, mentor, status
+OUTPUT: a table with one row per campus (alphabetical) and counts
+  for the statuses present, absent, leave.
+RULES:
+- Treat status case-insensitively and ignore spaces (" Present").
+- Trim spaces from campus names.
+- Any other status: stop with a clear error naming the line number.
+- Missing file or missing column: clear one-line error, no traceback.
+LIMITS: Python 3.11 standard library only. One file. No pandas.
+  Put the counting in a function summarise(rows) that I can test.
+DONE WHEN: python attendance_summary.py attendance.csv prints the
+  table, and the error cases above print one-line messages.
+Show me your plan before writing code.
+After a round or two of the loop, the reviewed file looks like this. File: attendance_summary.py.
+"""Print mentor attendance counts per campus from a CSV file."""
+import argparse
+import csv
+import sys
+from collections import Counter
+
+VALID_STATUSES = ("present", "absent", "leave")
+
+
+def summarise(rows):
+    """Turn CSV rows into {campus: Counter of statuses}."""
+    summary = {}
+    for line_no, row in enumerate(rows, start=2):  # row 1 is the header
+        campus = row["campus"].strip()
+        status = row["status"].strip().lower()  # " Present" -> "present"
+        if status not in VALID_STATUSES:
+            raise ValueError(f"line {line_no}: unknown status {status!r}")
+        summary.setdefault(campus, Counter())[status] += 1
+    return summary
+
+
+def print_table(summary):
+    """Print one line per campus, campuses in alphabetical order."""
+    print(f"{'Campus':<12}" + "".join(f"{s:>9}" for s in VALID_STATUSES))
+    for campus in sorted(summary):
+        counts = summary[campus]
+        cells = "".join(f"{counts[s]:>9}" for s in VALID_STATUSES)
+        print(f"{campus:<12}{cells}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("csv_file", help="path to the attendance CSV")
+    args = parser.parse_args()
+    try:
+        with open(args.csv_file, newline="", encoding="utf-8") as f:
+            summary = summarise(csv.DictReader(f))
+    except FileNotFoundError:
+        sys.exit(f"Error: file not found: {args.csv_file}")
+    except KeyError as missing:
+        sys.exit(f"Error: CSV has no column {missing}")
+    except ValueError as problem:
+        sys.exit(f"Error: {problem}")
+    print_table(summary)
+
+
+if __name__ == "__main__":
+    main()
+Run it:
+python attendance_summary.py attendance.csv
+What you should see (this is plain Python, so the output is exact):
+Campus        present   absent    leave
+Chennai             2        1        0
+Pune                2        0        1
+Review checklist, applied to every agent change:
+Does it do what the spec says, and nothing extra (no new libraries, no new files)?
+Run each “DONE WHEN” case yourself, including the error cases (python attendance_summary.py nofile.csv).
+Read the diff line by line. Can you explain each line out loud?
+Are edge cases handled: empty file, odd capitalisation, a blank line, a new status?
+No secrets, personal data or hard-coded file paths in the code.
+Commit only after all of the above: git commit -am "attendance summary, reviewed".
+### Example 2 — Ask for tests, then catch a planted bug
+Next turn of the loop. Prompt the agent:
+Write pytest tests for summarise() in test_attendance_summary.py.
+Cover: normal counts, mixed case and spaces in status, campus
+trimming, an unknown status (must raise ValueError naming the
+line), and an empty input. Do not change attendance_summary.py.
+File: test_attendance_summary.py.
+"""Tests for attendance_summary.py. Run with: pytest -v"""
+import pytest
+
+from attendance_summary import summarise
+
+
+def row(campus, status):
+    """Build one fake CSV row (a dict, like csv.DictReader gives)."""
+    return {"campus": campus, "status": status}
+
+
+def test_counts_per_campus():
+    rows = [row("Chennai", "present"), row("Chennai", "absent"),
+            row("Pune", "present")]
+    result = summarise(rows)
+    assert result["Chennai"]["present"] == 1
+    assert result["Chennai"]["absent"] == 1
+    assert result["Pune"]["present"] == 1
+
+
+def test_status_is_case_and_space_insensitive():
+    result = summarise([row("Pune", " Present "), row("Pune", "LEAVE")])
+    assert result["Pune"]["present"] == 1
+    assert result["Pune"]["leave"] == 1
+
+
+def test_campus_name_is_trimmed():
+    result = summarise([row(" Chennai ", "present")])
+    assert list(result) == ["Chennai"]
+
+
+def test_unknown_status_is_rejected():
+    with pytest.raises(ValueError, match="line 2"):
+        summarise([row("Chennai", "on duty")])
+
+
+def test_empty_file_gives_empty_summary():
+    assert summarise([]) == {}
+Run it:
+pytest -q
+What you should see:
+.....                                                     [100%]
+5 passed in 0.01s
+Now plant a bug, the kind an agent introduces when asked to “tidy up”. In attendance_summary.py, change the status line to drop .lower():
+        status = row["status"].strip()
+Run pytest -q again. One test now fails (output trimmed):
+.F...                                                     [100%]
+E   ValueError: line 2: unknown status 'Present'
+FAILED test_attendance_summary.py::test_status_is_case_and_space_insensitive
+1 failed, 4 passed in 0.01s
+The test named the exact rule that broke. Paste this output to the agent, or simply undo with git checkout attendance_summary.py. This is why you ask for tests before you ask for more features.
+### Try this yourself
+Add a fourth status, wfh, by editing only the spec and asking the agent to update the code and tests. Check the diff touches both files and nothing else.
+Ask the agent to add a --campus Chennai option that shows one campus only. Write the test yourself first, then let the agent make it pass.
+Ask a classmate to plant one silent bug (for example, sorted(summary, reverse=True)). Find it using only git diff and the tests. If the tests miss it, write the test that would catch it.
+### If something goes wrong
+gemini: command not found or npm errors: check node --version shows 20 or higher; reopen the terminal after installing Node.
+The agent edited files you did not ask about: git diff --stat shows which; undo with git checkout <file>, and add “Only edit these files: …” to the spec.
+ModuleNotFoundError: attendance_summary in pytest: run pytest from inside lu02-coding-agent/, where both files sit.
+Free-tier limit reached: the CLI reports a quota error; wait, or switch to a smaller model in the CLI settings. 

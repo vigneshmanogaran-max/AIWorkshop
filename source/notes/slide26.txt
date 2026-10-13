@@ -1,0 +1,169 @@
+# Slide 26 · Multi-agent teams: when more agents help
+## Explanation
+In one sentence: a multi-agent system splits one job across several model-driven “workers”, each with its own role, instructions and tools, and CrewAI is a framework where you describe that team and its tasks and the framework passes work from one member to the next.
+An everyday analogy. A placement report for the dean is often a team effort: one person collects the raw numbers from campuses, an analyst checks and interprets them, and a writer turns them into a crisp note. That works because the skills differ and each person can focus. But if the report is three paragraphs long, splitting it across three people adds meetings, hand-offs and chances for a wrong number to be copied forward. Multi-agent AI has exactly the same trade-off.
+How CrewAI works, step by step.
+Agent: you define each worker with a role (“Programme analyst”), a goal (what good work looks like), a backstory (a short persona that shapes tone and care), an llm (which model) and optionally tools.
+Task: you describe a piece of work with a description, an expected_output (what the result should look like) and the agent responsible. A task can list context=[...]: earlier tasks whose output it should read.
+Crew: you group agents and tasks, and choose a process. Process.sequential runs tasks in order, each passing its output along. Process.hierarchical adds a manager model that assigns and reviews work.
+Kickoff: crew.kickoff() runs everything and returns a result object with the final text (.raw) and token usage.
+The slide’s contrast is worth memorising: in LangGraph you design the flow; in CrewAI you design the team and they find the flow. CrewAI is quicker to set up for role-based work; LangGraph gives you tighter control.
+When more agents help.
+The task splits into distinct specialities (research, analysis, writing).
+Different roles need different tools or very different instructions (one searches documents, one runs calculations).
+Parts can run in parallel, for example researching three campuses at once.
+When more agents hurt.
+One agent with good tools would do. Most student projects fall here.
+Cost and delay multiply: three agents usually means at least three, often many more, model calls.
+Errors are passed along and amplified: if the researcher invents a number, the analyst builds on it and the writer states it confidently.
+Why it matters at work. Employers increasingly ask whether a candidate can justify an architecture, not just build it. A student who can say “I tried one agent, it was as good and three times cheaper, so I shipped one” shows better engineering judgement than one who shipped five agents because it looked impressive.
+Common misconceptions.
+“More agents means smarter.” The same model in three costumes is still the same model. Gains come from focus and tools, not from headcount.
+“Agents talk to each other freely.” In a sequential crew, they mostly pass outputs down a line. You still control what each sees.
+“Multi-agent is required for a good capstone.” It is required only where justified; the rubric rewards the justification.
+Key terms.
+Role / goal / backstory: the three lines that define an agent’s job and behaviour.
+Task context: which earlier outputs a task can read.
+Sequential vs hierarchical process: fixed order vs a manager agent that delegates.
+Hand-off: passing one agent’s output to the next as input.
+### What to look for when evaluating
+Every student can state, in one or two sentences, why the problem needs more than one agent.
+A single-agent baseline exists and was measured (time, calls or tokens, and output quality).
+The trainer shows a case where the crew performed worse, and how they caught it.
+Facts from the first agent are checked, not blindly reused (look for a “never guess” instruction or a check step).
+Students know roughly how many model calls one run makes and what it costs.
+## Worked examples
+### Setup
+Folder: ai-workshop/lu16-crewai/
+CrewAI pins its own versions of some libraries (including google-genai and chromadb) that can clash with earlier units. Give this unit its own virtual environment so nothing else breaks:
+cd ai-workshop/lu16-crewai
+python -m venv .venv-crew
+Activate it (Windows: .venv-crew\Scripts\activate; macOS: source .venv-crew/bin/activate), then:
+pip install "crewai[google-genai]"
+Verified with crewai 1.15, October 2026. CrewAI supports Python 3.10 to 3.13. If you installed Python 3.14, install 3.13 for this unit.
+CrewAI reads GEMINI_API_KEY (or GOOGLE_API_KEY). The model string has a gemini/ prefix: gemini/gemini-3.8-flash.
+Create brief.txt in the folder with this content (made-up figures for practice):
+Campus: Kalvium partner campus, ~600 CS students across 4 years.
+Budget: Rs 40,000 per semester for all clubs together.
+Survey (210 replies): 64% want competitive coding practice,
+51% want a hackathon team, 38% want an open-source club,
+22% want a design/UI club, 15% want a robotics club.
+Constraints: labs free only after 4 pm; one faculty mentor can
+support at most two clubs; robotics needs Rs 60,000 of kits.
+### Example 1 — A three-agent crew: Researcher, Analyst, Writer
+File: club_crew.py
+"""LU16: three agents decide which clubs to launch, in sequence."""
+import time
+from pathlib import Path
+
+from crewai import LLM, Agent, Crew, Process, Task
+
+llm = LLM(model="gemini/gemini-3.8-flash", temperature=0.3)
+brief = Path("brief.txt").read_text(encoding="utf-8")
+
+researcher = Agent(
+    role="Student researcher",
+    goal="Pull every fact, number and constraint out of the brief",
+    backstory="You never guess. If the brief does not say it, say so.",
+    llm=llm)
+analyst = Agent(
+    role="Programme analyst",
+    goal="Score each club idea on demand, cost and feasibility",
+    backstory="You were a finance controller; you check every sum.",
+    llm=llm)
+writer = Agent(
+    role="Proposal writer",
+    goal="Write a one-page recommendation a dean can approve",
+    backstory="You write plainly for busy academic leaders.",
+    llm=llm)
+
+facts = Task(
+    description="Read this brief and list the facts:\n" + brief,
+    expected_output="A bullet list of facts and constraints",
+    agent=researcher)
+scores = Task(
+    description="Score each club 1-5 on demand, cost, feasibility. "
+                "Recommend which two or three to launch within budget.",
+    expected_output="A table of scores and a shortlist with reasons",
+    agent=analyst, context=[facts])          # reads the facts
+memo = Task(
+    description="Turn the shortlist into a short memo to the dean.",
+    expected_output="A memo under 250 words with a clear decision",
+    agent=writer, context=[scores])
+
+crew = Crew(agents=[researcher, analyst, writer],
+            tasks=[facts, scores, memo],
+            process=Process.sequential, verbose=True)
+
+start = time.time()
+result = crew.kickoff()                   # runs the three tasks in order
+print("\n=== FINAL MEMO ===\n" + result.raw)
+print(f"Time: {time.time() - start:.0f}s | usage: {result.token_usage}")
+Run it:
+python club_crew.py
+What you should see (illustrative; output varies). Because verbose=True, you see each agent start, think and finish, then:
+=== FINAL MEMO ===
+To: The Dean
+Recommendation: launch the Competitive Coding Club and the Hackathon
+Team this semester, and an Open-Source Club if a second faculty
+mentor is available. Robotics is not feasible: kits alone (Rs 60,000)
+exceed the total budget (Rs 40,000)...
+Time: 41s | usage: total_tokens=9214 prompt_tokens=6702 ...
+CrewAI may ask once whether you want to view execution traces in its cloud dashboard. Answer N; it is optional.
+### Example 2 — The same task with one agent: do you really need a crew?
+File: club_single.py
+"""LU16: the same job with ONE agent and ONE task, for comparison."""
+import time
+from pathlib import Path
+
+from crewai import LLM, Agent, Crew, Task
+
+llm = LLM(model="gemini/gemini-3.8-flash", temperature=0.3)
+brief = Path("brief.txt").read_text(encoding="utf-8")
+
+advisor = Agent(
+    role="Student programmes advisor",
+    goal="Recommend which clubs to launch, with checked numbers",
+    backstory="You read carefully, check sums and write plainly.",
+    llm=llm)
+job = Task(
+    description=("Using only this brief, (1) list the key facts, "
+                 "(2) score each club 1-5 on demand, cost and "
+                 "feasibility, (3) write a memo to the dean under "
+                 "250 words recommending two or three clubs within "
+                 "budget.\n\n" + brief),
+    expected_output="Facts, a score table, then the memo",
+    agent=advisor)
+
+start = time.time()
+result = Crew(agents=[advisor], tasks=[job]).kickoff()
+print(result.raw)
+print(f"Time: {time.time() - start:.0f}s | usage: {result.token_usage}")
+Run it:
+python club_single.py
+Run each script three times (outputs vary) and fill in a comparison table like this. The numbers below are placeholders to show the format, not real measurements:
+Measure
+Three-agent crew
+One agent
+Time per run (s)
+fill in
+fill in
+Total tokens
+fill in
+fill in
+Facts wrong or invented
+fill in
+fill in
+Memo quality (1-5, two raters)
+fill in
+fill in
+How to read it. For a short brief like this one, expect the single agent to be faster and cheaper with similar quality; the “do you really need a crew?” answer is often “no”. The crew starts to earn its cost when the inputs are large (many documents), when roles need different tools (one agent searches a vector database, another runs a spreadsheet calculation), or when parts can run in parallel.
+### Try this yourself
+Plant an error: change “Rs 40,000” in brief.txt to “Rs 4,00,000” in one line but leave the old figure elsewhere. Which version notices the contradiction?
+Add a fourth agent, a “Fact checker”, between the Analyst and the Writer whose only job is to compare every number in the shortlist with the brief. Does it catch planted errors? What did it add to time and tokens?
+Switch to Process.hierarchical (read the CrewAI docs for the manager_llm setting). Compare calls and output with the sequential run and write three sentences on when a manager agent is worth it.
+### If something goes wrong
+ImportError: Google Gen AI native provider not available: install with the extra, pip install "crewai[google-genai]".
+Install fails on Python 3.14: CrewAI does not yet support it. Create the unit’s venv with Python 3.13.
+Earlier units break after installing CrewAI: you installed it into the shared .venv. Run pip install -U google-genai chromadb there, and use the separate .venv-crew for this unit.
+429 / rate-limit errors: a crew makes many calls quickly. Add max_rpm=5 to each Agent to slow it down on the free tier.

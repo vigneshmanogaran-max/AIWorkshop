@@ -1,0 +1,13 @@
+# Slide 22 · Stage 3: Production agent systems
+Stage 3 is Year 4 (LU13 to LU18). Students already know how to call a model, give it tools and run an agent loop. Now the question changes from “can I build it?” to “can I run it for real users?”. The stage has four goals:
+Expose tools through MCP, so a tool is built once and any AI app can use it (Slide 23, LU13 and LU14).
+Build workflows you can control: fixed steps where order matters, rather than letting a model decide everything.
+Judge when several agents help, and when one agent with good tools is simpler, cheaper and safer.
+Ship something safe for real users: logging, step limits, human approval for risky actions, and evaluation.
+## The 2-hour bridge for the first Year-4 cohort
+The first Year-4 cohort did not take LU7 to LU12, so they need a short bridge before LU13. Suggested plan:
+Recap tool calling (40 min). Use the LU9 material: the model asks for a tool, your code runs it, the result goes back. Run the fake get_fees_due and get_attendance tools once each.
+The agent loop (50 min). Teach Slide 19 of this guide. Live-code Example 1 (agent_loop.py) line by line against the slide’s pseudo-code, then run Example 2 (agent_approval.py) and let students approve and refuse a reminder.
+Memory and frameworks in brief (20 min). Show Slide 20’s desk / filing cabinet / to-do list and Slide 21’s table only. Run lc_agent.py once to show the same answer in fewer lines.
+Exit check (10 min). Each student writes the loop from memory on paper and marks where the step limit, the log and the approval go.
+Use the “What to look for when evaluating” bullets on Slide 19 as the bar for moving on.

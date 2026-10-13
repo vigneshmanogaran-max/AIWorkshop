@@ -1,0 +1,50 @@
+# Slide 29 · Weightage per stage
+Every stage is marked out of 100. The weights follow one principle: marks follow evidence of independent building, and the capstone plus viva always carry 35%, so no student passes a stage on exercises alone, and no student passes without explaining their own work.
+Year 1 component
+Marks
+Site built with a coding agent
+20
+Chat app with JSON output
+25
+Deployed app and README
+20
+Capstone (AI Study Assistant)
+25
+Viva
+10
+Years 2–3 component
+Marks
+RAG bot with citations
+25
+Hand-built agent
+25
+LangChain port and note
+15
+Capstone (Résumé Analyzer)
+25
+Viva
+10
+Year 4 component
+Marks
+MCP server in a real host
+20
+LangGraph workflow
+20
+Multi-agent project
+15
+Hardening report
+10
+Capstone (Startup Assistant)
+25
+Viva
+10
+The reasoning.
+Year 1 puts the most weight (25) on the chat app with JSON output because structured output is the foundation of every later unit. Deployment has its own 20 so that “it works on my laptop” is never enough.
+Years 2–3 weight RAG and the hand-built agent equally (25 each) because they are the two core patterns. The LangChain port is lighter (15) because the skill being tested is understanding what the framework hides; the “note” is where the student explains that.
+Year 4 spreads marks across four production skills. Multi-agent is deliberately the lightest build component (15) to signal that it is a judgement call, not a goal. The hardening report (10) rewards honesty about limits.
+How to mark consistently.
+Write a one-line “minimum to pass” and “what full marks looks like” for each component before marking, and share it with students.
+Mark from evidence only: a working link, the repository and its history, the README, the log or test results. Not from slides or screenshots.
+Two markers should blind-mark the same five submissions at the start of each cycle, compare, and agree on differences before marking the rest.
+Use whole-number bands (for a 20-mark item: 0, 5, 10, 15, 20) rather than fine-grained scores that markers apply differently.
+The viva can move marks: if a student cannot explain a component, cap that component at half marks, and record why.

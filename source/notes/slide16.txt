@@ -1,0 +1,176 @@
+# Slide 16 · RAG: an open-book exam for the model
+## Explanation
+In one sentence: Retrieval-Augmented Generation (RAG) means finding the passages from your own documents that best match a question and pasting them into the prompt, so the model answers from them and says where the answer came from.
+An everyday analogy. A closed-book exam tests what a student memorised; they may bluff. An open-book exam lets them look things up, and a good examiner asks them to quote the page. RAG turns the model’s closed-book exam into an open-book one. Your code is the librarian who fetches the three most relevant pages; the model reads them and writes the answer with page references.
+How it works, step by step. There are two phases.
+Prepare once (ingestion):
+Collect documents (policies, handbooks, FAQs).
+Chunk them: cut each into passages of a paragraph or two. A whole handbook is too big and too vague; a single sentence loses context.
+Embed each chunk (Slide 15).
+Store chunk text, its vector and its source (file name) in a vector database.
+Every question (retrieval and generation):
+Embed the question.
+Find the nearest chunks (the “top k”, often 3 to 5).
+Build a prompt: the numbered chunks, the question, and strict instructions (“answer only from these, cite [1], say I don’t know if not covered”).
+The model answers; your code shows the answer and the sources.
+Why it matters at work. RAG is how organisations put a chat assistant in front of their own knowledge without retraining a model. When a policy changes you re-ingest the document; nothing else changes. Citations let a human check any answer in seconds, which is what makes the tool trustworthy for things like fee rules or attendance cut-offs. And “I don’t know” is a feature: a wrong confident answer about a fee deadline costs far more than an honest gap.
+Common misconceptions.
+“RAG teaches the model our documents.” Nothing is learnt permanently. The passages are pasted in fresh for every question.
+“Just paste the whole handbook in.” Long prompts cost more, run slower, and models often miss facts buried in the middle. Sending fewer, better passages usually works better.
+“If it cites a source, it is right.” The model can cite [1] and still misread it. Citations make checking possible; they do not replace checking.
+“RAG removes hallucination.” It reduces it. The prompt must insist on the context, and you must test (Slide 17).
+Key terms.
+Chunk: a small passage cut from a document, the unit you search over.
+Overlap: letting neighbouring chunks share some text so an idea split at a boundary is still whole in one chunk.
+Retrieval / top k: finding the k chunks nearest to the question.
+Grounding: making the model answer from supplied text rather than memory.
+Citation: a marker like [1] linking a claim to a retrieved chunk.
+### What to look for when evaluating
+Are ingestion and answering separate scripts, so documents are not re-embedded for every question?
+Does each chunk carry its source, and does the app show sources next to the answer?
+Does the prompt explicitly require citations and an “I don’t know” when the context is silent?
+Ask the app something the documents do not cover. Does it decline, or bluff?
+Can the student explain why they chose their chunk size and overlap?
+## Worked examples
+### Setup
+Folder: ai-workshop/lu08-rag/, with a sub-folder docs/.
+pip install google-genai chromadb
+Create the two sample policy files below. They are invented for practice, not real Kalvium or university rules. Keep the blank lines between paragraphs; the chunker splits on them.
+File docs/attendance_policy.txt:
+SAMPLE POLICY (invented for practice): Campus Attendance Policy
+
+Students must attend at least 75 percent of scheduled sessions in each course. Attendance is recorded by the mentor in the first ten minutes of every session.
+
+A student who arrives more than fifteen minutes late is marked late. Three late marks count as one absence.
+
+Medical leave is approved only with a doctor's certificate submitted within five working days of returning to campus. Approved medical leave does not count as an absence.
+
+Students below 75 percent attendance are not allowed to sit the end-semester assessment for that course. They may apply to the campus manager for a condonation review once per year.
+File docs/fee_policy.txt:
+SAMPLE POLICY (invented for practice): Fee Payment Policy
+
+Semester tuition fees are due by the 10th of the first month of each semester. Payment can be made by bank transfer or through the student portal.
+
+A late fee of Rs 500 per week is added for payments made after the due date. After four weeks of non-payment, portal access is paused until the dues are cleared.
+
+Students facing difficulty may request an instalment plan from the accounts office before the due date. Approved instalment plans carry no late fee.
+
+Refunds of tuition fees are available only if a student withdraws within fifteen days of the semester start.
+(In a text editor each paragraph is one long line; it is wrapped here only for printing.)
+### Example 1 — ingest.py: chunk, embed, store
+# ingest.py - prepare once: read docs, cut into chunks, embed, store
+from pathlib import Path
+import chromadb
+from google import genai
+from google.genai import types
+
+client = genai.Client()
+EMBED_MODEL = "gemini-embedding-001"
+
+
+def make_chunks(text):
+    # Split on blank lines, then pair each paragraph with the next one,
+    # so every chunk overlaps its neighbour by one paragraph
+    paras = [p.strip() for p in text.split("\n\n") if p.strip()]
+    if len(paras) < 2:
+        return paras
+    return [paras[i] + "\n\n" + paras[i + 1]
+            for i in range(len(paras) - 1)]
+
+
+def main():
+    ids, chunks, metas = [], [], []
+    for path in sorted(Path("docs").glob("*.txt")):
+        for n, chunk in enumerate(make_chunks(path.read_text())):
+            ids.append(f"{path.stem}-{n}")
+            chunks.append(chunk)
+            metas.append({"source": path.name})
+
+    result = client.models.embed_content(
+        model=EMBED_MODEL, contents=chunks,
+        config=types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT"))
+    vectors = [e.values for e in result.embeddings]
+
+    db = chromadb.PersistentClient(path="chroma_store")  # a folder on disk
+    col = db.get_or_create_collection(
+        "policies", metadata={"hnsw:space": "cosine"})
+    col.upsert(ids=ids, documents=chunks, metadatas=metas,
+               embeddings=vectors)  # upsert = add, or replace if id exists
+    files = {m["source"] for m in metas}
+    print(f"Stored {col.count()} chunks from {len(files)} files")
+
+
+if __name__ == "__main__":  # lets other files import make_chunks
+    main()
+Each chunk is two consecutive paragraphs, so paragraph 2 appears in chunk 0 and chunk 1. That is the overlap. Each chunk gets an id like fee_policy-1 that we can show as a source. PersistentClient saves everything to the chroma_store folder so ask.py can use it later.
+Run it:
+python ingest.py
+What you should see:
+Stored 8 chunks from 2 files
+Extension for PDFs: pip install pypdf, then replace path.read_text() with text from pypdf.PdfReader(path), joining page.extract_text() for each page. Scanned PDFs (images of pages) contain no text and need OCR first.
+### Example 2 — ask.py: retrieve, ground, cite
+# ask.py - every question: retrieve top chunks, answer with citations
+import sys
+import chromadb
+from google import genai
+from google.genai import types
+
+client = genai.Client()
+EMBED_MODEL = "gemini-embedding-001"
+CHAT_MODEL = "gemini-3.8-flash"  # model names change; check the docs
+col = chromadb.PersistentClient(path="chroma_store").get_collection(
+    "policies")
+
+
+def retrieve(question, k=3):
+    q = client.models.embed_content(
+        model=EMBED_MODEL, contents=question,
+        config=types.EmbedContentConfig(task_type="RETRIEVAL_QUERY"))
+    res = col.query(query_embeddings=[q.embeddings[0].values],
+                    n_results=k)
+    return list(zip(res["ids"][0], res["documents"][0]))
+
+
+def ask(question):
+    hits = retrieve(question)
+    context = "\n\n".join(f"[{i}] {doc}"
+                          for i, (_, doc) in enumerate(hits, start=1))
+    prompt = (
+        "Answer ONLY from the numbered sources below. Cite sources like "
+        "[1] after each fact. If the sources do not contain the answer, "
+        "reply exactly: I don't know.\n\n"
+        f"SOURCES:\n{context}\n\nQUESTION: {question}")
+    reply = client.models.generate_content(model=CHAT_MODEL,
+                                           contents=prompt)
+    return reply.text, [chunk_id for chunk_id, _ in hits]
+
+
+if __name__ == "__main__":
+    question = " ".join(sys.argv[1:]) or "What is the late fee?"
+    answer, sources = ask(question)
+    print(answer)
+    print("\nSources:", ", ".join(f"[{i}] {s}"
+                                  for i, s in enumerate(sources, 1)))
+retrieve embeds the question and asks Chroma for the 3 nearest chunks. ask numbers them [1] to [3], wraps them in strict instructions, and returns both the answer and the chunk ids so the user can check. gemini-3.8-flash was Google’s recommended Flash model when these notes were written; names change, so check the models page.
+Run it (a question that is covered, then one that is not):
+python ask.py "If I pay three weeks late, how much extra do I owe?"
+python ask.py "What time does the library close?"
+What you should see (illustrative; wording varies):
+A late fee of Rs 500 is added for each week after the due date [1],
+so three weeks late would add Rs 1,500 [1].
+
+Sources: [1] fee_policy-1, [2] fee_policy-0, [3] fee_policy-2
+
+I don't know.
+
+Sources: [1] attendance_policy-0, [2] fee_policy-0, [3] attendance_policy-3
+Note that retrieval always returns three chunks, even for the library question. It is the prompt that makes the model admit the chunks do not help.
+### Try this yourself
+Add a third invented policy file (for example, hostel rules), re-run ingest.py, and ask a hostel question.
+Change k from 3 to 1 and to 6. Which questions get better or worse answers, and why?
+Wrap ask() in a Streamlit page (as in Year 1): a text box for the question, the answer, and an expandable section that shows the full text of each source chunk.
+### If something goes wrong
+NotFoundError: Collection [policies] does not exist: run ingest.py first, from the same folder (chroma_store is created where you run it).
+FileNotFoundError or “Stored 0 chunks”: the docs folder is missing or you ran the script from another folder. cd into lu08-rag first.
+Every answer is “I don’t know”: print the retrieved chunks to see what was found. Often the files have no blank lines between paragraphs, so the chunker made one huge chunk.
+Rate-limit (429) errors on the free tier: wait a minute; avoid re-ingesting in a loop.

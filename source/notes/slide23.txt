@@ -1,0 +1,125 @@
+# Slide 23 · MCP: a USB-C port for AI tools
+## Explanation
+MCP (Model Context Protocol) is an open standard that lets you wrap a tool or data source once, as an “MCP server”, so that any MCP-aware AI app can use it without custom connector code.
+Analogy: USB-C. Before USB-C, every phone had its own charger and every laptop its own cable. Now one port works with many devices. Before MCP, every AI app wrote its own connector to every tool: one for Gmail, one for GitHub, one for the database, repeated in each app. With MCP, the GitHub team (or anyone) writes one GitHub server, and Claude, Cursor or your own agent can all plug into it.
+The three roles.
+Host: the AI app the user talks to, such as Claude Desktop, Cursor, VS Code, or your own Python agent.
+Client: a small piece inside the host that holds one connection to one server.
+Server: a program that offers tools (actions), resources (data to read) and prompts (templates) in the standard MCP format. Examples: a GitHub server, a database server, a campus-data server.
+How it works, step by step.
+The host starts or connects to a server. Locally this is usually over stdio (the server runs as a child program and they talk through its standard input and output). Remote servers use HTTP.
+Client and server greet each other and agree what each supports.
+The client asks “what tools do you have?” (list_tools). The server replies with names, descriptions and input schemas: the same tool descriptions you wrote by hand in LU9.
+The host gives those descriptions to its model. When the model asks for a tool, the client sends call_tool to the server and returns the result to the model.
+So MCP does not replace the agent loop from Slide 19. It standardises the “run the tool” part, so tools become plug-and-play.
+What MCP is NOT (this is the slide’s check):
+Not a model. It contains no AI. It is a protocol, an agreed message format.
+Not a framework like LangChain. It does not run your agent loop or choose steps.
+Not a product of one app. Anthropic introduced it, but it is an open standard used by many hosts.
+It is a standard for plugging in tools and data.
+Why it matters at work. Companies increasingly expose internal systems (ticketing, HR, databases) as MCP servers, so every approved AI tool can use them with one integration and one set of permissions. For Kalvium, a single “campus-data” server could serve a mentor’s chatbot, a manager’s dashboard assistant and a coding agent.
+Common misconceptions. “MCP makes tools safe.” No: a server can do anything its code allows, so grant access narrowly and keep approvals on. “MCP replaces APIs.” No: servers usually call ordinary APIs underneath.
+Key terms. Protocol: agreed rules for messages between programs. Host / client / server: as above. stdio: a program’s standard input and output. Reference server: an example server published by the MCP project.
+### What to look for when evaluating
+Students can draw host, client and server and name one real example of each.
+They state clearly that MCP is not a model and not a framework.
+They can explain where list_tools and call_tool fit into the Slide 19 loop.
+They limit server access (for example, one folder only) and can say why.
+## Worked examples
+### Setup
+Building your own server is LU14. In LU13 you use existing servers.
+Folder: ai-workshop/lu13-mcp/
+Install: pip install "mcp>=2" (verified with mcp 2.2, October 2026). Version 2 renamed FastMCP to MCPServer; older tutorials show from mcp.server.fastmcp import FastMCP, which only works with mcp<2.
+For Example 1: Node.js LTS from nodejs.org (check with node --version), and Claude Desktop for Windows or macOS from claude.ai/download. Desktop apps and plans change; a free account was enough to add local servers at the time of writing, but check. VS Code and Cursor are other MCP hosts.
+### Example 1 — Claude Desktop with the official filesystem server
+In Claude Desktop open Settings, then Developer, then Edit Config. This opens (or creates) claude_desktop_config.json, located at %APPDATA%\Claude\claude_desktop_config.json on Windows and ~/Library/Application Support/Claude/claude_desktop_config.json on macOS.
+Make a test folder, for example C:\Users\asha\ai-workshop\mcp-test, and put two or three text files in it.
+Replace the file’s contents with this (Windows paths need double backslashes; on macOS use /Users/asha/...):
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "C:\\Users\\asha\\ai-workshop\\mcp-test"
+      ]
+    }
+  }
+}
+Quit Claude Desktop fully and reopen it. Click the “+” (add files, connectors) button in the message box, open Connectors and check that “filesystem” is listed with its tools.
+npx -y downloads and runs the server package; the last argument is the only folder the server may touch.
+What you should see (illustrative conversation)
+You:    What files are in my mcp-test folder? Summarise notes.txt.
+Claude: [asks permission to use list_directory -> you click Allow]
+        [asks permission to use read_text_file -> you click Allow]
+        The folder has notes.txt, mentors.csv and plan.md.
+        notes.txt lists three follow-ups from Monday's campus review...
+The host asked you before each tool call: the human-in-the-loop from Slide 19, built into the host.
+### Example 2 — Your own Python code as an MCP client
+To have something to talk to, save this tiny server as campus_server.py. Do not worry about how it works yet; LU14 explains it.
+"""Toy MCP server with one tool. LU14 explains every line."""
+from mcp.server import MCPServer
+
+mcp = MCPServer("campus-data")
+ATTENDANCE = {"S101": 68, "S102": 82, "S104": 59}
+
+
+@mcp.tool()
+def get_attendance(student_id: str) -> str:
+    """Return a student's attendance percentage."""
+    pct = ATTENDANCE.get(student_id)
+    return f"unknown id {student_id}" if pct is None else f"{pct}%"
+
+
+if __name__ == "__main__":
+    mcp.run()  # talks over stdio (standard input/output)
+Now the client, the part that matters today. Save as mcp_client.py in the same folder.
+"""LU13: connect to an MCP server from Python and use its tools."""
+import asyncio
+import sys
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+# How to start the server: same Python, our toy server file.
+server = StdioServerParameters(command=sys.executable,
+                               args=["campus_server.py"])
+
+
+async def main():
+    # 1. Start the server as a child process; get its two pipes.
+    async with stdio_client(server) as (read, write):
+        # 2. Open an MCP session over those pipes and say hello.
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            # 3. Ask: what tools do you offer?
+            listing = await session.list_tools()
+            for t in listing.tools:
+                print(f"tool: {t.name} - {t.description}")
+                print(f"  input schema: {t.input_schema}")
+            # 4. Call one tool with arguments, read the text result.
+            result = await session.call_tool(
+                "get_attendance", {"student_id": "S101"})
+            print("result:", result.content[0].text)
+
+
+asyncio.run(main())
+async and await let Python wait for the other program without freezing. No model is involved, and no API key is needed: this example runs fully on your laptop. In a real agent, step 3’s tool list would go into the model’s tool declarations, and step 4 would replace TOOLS[call.name](**call.args) in agent_loop.py.
+Run it
+python mcp_client.py
+What you should see (the tool’s output is fixed, so this should match)
+tool: get_attendance - Return a student's attendance percentage.
+  input schema: {'properties': {'student_id': {'title': 'Student Id', 'type': 'string'}}, 'required': ['student_id'], 'type': 'object', 'title': 'get_attendanceArguments'}
+result: 68%
+The input schema was generated from the type hint and docstring. Compare it with the FunctionDeclaration you wrote by hand in LU10.
+### Try this yourself
+Add a second folder path to the args list in Example 1, restart, and ask Claude to compare files across the two folders.
+Change mcp_client.py to ask for S999. What comes back, and is it an error or a normal result?
+Point mcp_client.py at the filesystem server instead: command="npx", args=["-y", "@modelcontextprotocol/server-filesystem", "<your test folder>"]. List its tools and call list_directory with {"path": "<your test folder>"}.
+### If something goes wrong
+Server not listed in Claude Desktop: check the JSON is valid (a missing comma or single backslash breaks it), the folder path is absolute and exists, and you fully quit and reopened. Logs are in ~/Library/Logs/Claude (macOS) or %APPDATA%\Claude\logs (Windows).
+npx not found: install Node.js LTS and open a new terminal.
+“Connection closed” the first time you use an npx server: the package was still downloading. Run the npx -y ... command once in a terminal, press Ctrl+C when it says it is running, then try again.
+ModuleNotFoundError: mcp.server.fastmcp: you are following a v1 tutorial on mcp 2.x. Use from mcp.server import MCPServer, or install "mcp<2" for that tutorial.
+Client hangs or shows garbled errors: a server on stdio must never print() to standard output, because that channel carries the protocol messages. Log to a file or standard error instead.

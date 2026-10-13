@@ -1,0 +1,204 @@
+# Slide 28 · One capstone per stage
+## Explanation
+In one sentence: each stage of the workshop ends with one substantial project that uses that stage’s skills end to end, is deployed or published, and is defended in a ten-minute viva.
+An everyday analogy. The capstone is like a final-year project that is built in miniature at every stage, rather than once at the end. A first-year student builds something small but complete and public; a fourth-year student builds something closer to a real product. In each case, the examiner asks “show me it works, and tell me why you built it this way”.
+The three capstones.
+Year 1 — AI Study Assistant. The student pastes or uploads notes; the app generates a quiz using structured output (a Pydantic schema, LU5), shows it in a Streamlit page, and is deployed to Streamlit Community Cloud with a README (LU6).
+Years 2–3 — Résumé Analyzer. Job descriptions are embedded and stored in chromadb; a RAG step (LU8) retrieves the relevant ones for a given résumé; a hand-built agent loop (LU10) suggests improvements and checks them with tools (for example “does the résumé now mention every must-have skill?”). Answers cite which job description they came from.
+Year 4 — Startup Assistant. A founder-support assistant: an MCP server exposes the startup’s data or tools (LU14); a LangGraph flow with human approval handles a reliable process such as drafting investor updates (LU15); a CrewAI team is used only where the student can justify it, with a single-agent baseline measured (LU16); the hardening layer and report from LU17 are included.
+How it works, step by step. Students pick a narrow, real user (a classmate, a club, a local business), write a one-page brief, build in milestones with commits, measure with a small test set, write the README, and present. The viva is ten minutes and always asks for two things: one design choice and why, and one failure and how it was fixed. The failure question is the most revealing: real builders have a story; copied projects do not.
+Why it matters at work. A deployed, documented project with a commit history is the strongest evidence a fresher can show an employer. The viva prepares them for the interview question “walk me through something you built”.
+Common misconceptions.
+“Bigger is better.” A narrow project done well beats a sprawling one that half works.
+“The README is optional.” For an employer, the README is the front door.
+“Using AI tools to build it is cheating.” Coding agents are allowed and expected; what is assessed is understanding, judgement and evidence.
+Key terms.
+Milestone: a dated checkpoint with a visible deliverable.
+Viva: a short oral examination on the student’s own work.
+Rubric: a marking table with criteria and levels.
+Baseline: the simplest version you compare improvements against.
+### What to look for when evaluating
+Each capstone has a public link (app or repository) and a commit history spread over weeks, not one large upload.
+The README names a real user and a real problem, not “an AI app for everyone”.
+In the viva, the student answers the failure question with specifics: error, cause, fix, how they checked.
+Year 4 projects justify each framework used; “because the syllabus said so” is not a justification.
+## Worked examples
+### Folder skeletons
+Year 1 — AI Study Assistant:
+study-assistant/
+  app.py              Streamlit page: paste notes, show quiz
+  quiz_maker.py       schema + model call (starter below)
+  sample_notes/       2-3 short note files for testing
+  tests/test_quiz.py  checks the schema on saved outputs
+  requirements.txt
+  README.md
+  .gitignore          .venv/, .streamlit/secrets.toml
+Years 2–3 — Résumé Analyzer:
+resume-analyzer/
+  app.py              Streamlit UI
+  ingest.py           embed job descriptions into chromadb
+  retrieve.py         top-k job descriptions for a résumé
+  agent.py            hand-built loop: suggest, check, revise
+  tools.py            skill_gap(), word_count(), etc.
+  data/jds/           job description text files
+  evals/cases.jsonl   10-20 test résumés with expected gaps
+  requirements.txt
+  README.md
+Year 4 — Startup Assistant:
+startup-assistant/
+  mcp_server/server.py   read-only tools over startup data
+  workflow/graph.py      LangGraph flow with human approval
+  crew/crew.py           only if justified; baseline in crew/single.py
+  safety/guard.py        input/output checks, cap, cache, logging
+  evals/cases.jsonl      test set; results in evals/results.md
+  docs/hardening.md      hardening report
+  docs/architecture.md   diagram + why each piece exists
+  README.md
+### Milestone plan (about six weeks)
+Week
+Milestone
+Evidence
+1
+Brief: user, problem, success test
+brief in README, first commit
+2
+Core call works from the command line
+script + sample output
+3
+UI or main flow working end to end
+demo recording or link
+4
+Test set and first measurement
+evals or test file, results
+5
+Hardening, deployment, README
+public link, README complete
+6
+Polish, failure log, viva practice
+tagged release, viva slot
+### Starter README template
+# <Project name>
+
+## Who it is for and the problem
+One paragraph. Name a real user.
+
+## Live demo
+<link to deployed app or repository>
+
+## How it works
+3-6 bullets or a small diagram. Which model, which libraries
+(with versions), what data.
+
+## How to run it locally
+1. git clone ... 2. python -m venv .venv 3. pip install -r
+requirements.txt 4. set GEMINI_API_KEY 5. streamlit run app.py
+
+## How I tested it
+Test set size, what I measured, results table.
+
+## A design choice I made, and why
+
+## Something that failed, and how I fixed it
+
+## Limits and what I'd do next
+
+## Use of AI tools
+Which coding agents I used and for what.
+### Viva question bank (10 questions)
+Walk me through what happens, step by step, when a user presses the main button.
+Show me one design choice you made and an alternative you rejected. Why?
+Tell me about something that failed. How did you find the cause, and how do you know your fix worked?
+Open this file and explain these ten lines to me.
+What would break first if a hundred users arrived tomorrow?
+How do you know the answers are good? Show me your test cases.
+Which library versions did you use, and how did you check the API was current?
+What does the model see in its prompt? Show me the exact text.
+(Years 2–4) Why is this a RAG / agent / graph / crew and not something simpler?
+If someone put hostile text into your input, what would happen? What have you done about it?
+### Simple rubric (out of 25 for the capstone build; viva marked separately)
+Criterion
+Marks
+Strong work looks like
+Works and is deployed or published
+6
+public link, runs first time
+Uses the stage’s skills correctly
+7
+correct, current APIs; justified design
+Testing and evidence
+6
+test set, results, honest limits
+README and code clarity
+6
+someone else can run and understand it
+For the viva (out of 10): explains code (4), design choice (3), failure and fix (3).
+### Year 1 starter code — quiz generator with a Pydantic schema
+Folder: ai-workshop/lu18-capstone/ (or the study-assistant/ repository above). Install: pip install google-genai pydantic (already installed in earlier units).
+File: quiz_maker.py
+"""Y1 capstone starter: turn study notes into a checked quiz."""
+import sys
+from pathlib import Path
+
+from google import genai
+from google.genai import types
+from pydantic import BaseModel, Field
+
+MODEL = "gemini-3.8-flash"
+client = genai.Client()
+
+
+class Question(BaseModel):
+    question: str
+    options: list[str] = Field(min_length=4, max_length=4)
+    answer_index: int = Field(ge=0, le=3)    # which option is right
+    explanation: str                          # why, in one line
+
+
+class Quiz(BaseModel):
+    topic: str
+    questions: list[Question]
+
+
+def make_quiz(notes: str, n: int = 5) -> Quiz | None:
+    config = types.GenerateContentConfig(
+        system_instruction="You write fair multiple-choice questions "
+        "using ONLY the notes given. Exactly one option is correct.",
+        response_mime_type="application/json",
+        response_schema=Quiz, temperature=0.4)
+    reply = client.models.generate_content(
+        model=MODEL, contents=f"Make {n} questions.\nNOTES:\n{notes}",
+        config=config)
+    return reply.parsed  # a Quiz object, or None if the shape was wrong
+
+
+if __name__ == "__main__":
+    notes = Path(sys.argv[1]).read_text(encoding="utf-8")
+    quiz = make_quiz(notes)
+    if quiz is None:
+        sys.exit("The model's reply did not fit the Quiz shape. Retry.")
+    print(f"Quiz: {quiz.topic}")
+    for i, q in enumerate(quiz.questions, 1):
+        print(f"\n{i}. {q.question}")
+        for letter, opt in zip("ABCD", q.options):
+            print(f"   {letter}) {opt}")
+        print(f"   Answer: {'ABCD'[q.answer_index]} - {q.explanation}")
+Run it: save some notes as notes.txt, then:
+python quiz_maker.py notes.txt
+What you should see (illustrative):
+Quiz: Photosynthesis
+
+1. Where in the plant cell does photosynthesis take place?
+   A) Mitochondria
+   B) Chloroplast
+   C) Nucleus
+   D) Ribosome
+   Answer: B - The notes say chlorophyll in chloroplasts captures light.
+The schema forces exactly four options and an answer index from 0 to 3. If the model returns something that does not fit, reply.parsed is None and the program says so, rather than showing a broken quiz. Students build app.py around make_quiz() with Streamlit.
+### Try this yourself
+Add a difficulty field ("easy" | "medium" | "hard", using Literal from typing) and print it with each question.
+Write tests/test_quiz.py that loads three saved JSON quizzes and checks they all validate against Quiz.
+Build the Streamlit app.py: a text area, a “Make quiz” button, and radio buttons for each question that reveal the explanation after answering. Deploy it.
+### If something goes wrong
+reply.parsed is always None: print reply.text to see what came back; shorten the notes or lower temperature.
+FileNotFoundError: pass the notes file path as the argument, relative to the folder you are running from.
+Quiz questions use facts not in the notes: strengthen the system instruction, and add a viva-ready note about this failure in the README.
